@@ -29,12 +29,31 @@ with st.sidebar:
                 try:
                     resp = requests.post(
                         f"{BACKEND_URL}/ingest",
-                        json={"urls": urls}
+                        json={"urls": urls},
+                        timeout=120
                     )
                     if resp.status_code == 200:
-                        st.success("Knowledge Base Updated!")
+                        data = resp.json()
+                        chunks = data.get("chunks", 0)
+                        failed = data.get("failed", [])
+                        st.success(f"{chunks} chunks stored, {len(failed)} URLs failed.")
+                        if failed:
+                            with st.expander("Failed URLs"):
+                                for f in failed:
+                                    st.write(f"- {f.get('url')}: {f.get('reason')}")
                     else:
-                        st.error("Ingestion failed.")
+                        detail = resp.json().get("detail", "Ingestion failed.")
+                        if isinstance(detail, dict):
+                            failed = detail.get("failed", [])
+                            st.error(f"{detail.get('message', 'Ingestion failed.')} (0 chunks stored, {len(failed)} URLs failed)")
+                            if failed:
+                                with st.expander("Failed URLs"):
+                                    for f in failed:
+                                        st.write(f"- {f.get('url')}: {f.get('reason')}")
+                        else:
+                            st.error(f"Ingestion failed: {detail}")
+                except requests.exceptions.Timeout:
+                    st.error("Ingestion timed out.")
                 except Exception as e:
                     st.error(f"Connection Error: {e}")
 
@@ -82,7 +101,8 @@ if prompt := st.chat_input("Ask me anything about the ingested docs..."):
                 payload = {"session_id": st.session_state.session_id, "query": prompt}
                 response = requests.post(
                     f"{BACKEND_URL}/chat",
-                    json=payload
+                    json=payload,
+                    timeout=60
                 )
 
                 if response.status_code == 200:

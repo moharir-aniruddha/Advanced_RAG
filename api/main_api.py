@@ -1,51 +1,107 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import List
-from app.main import ingest_urls, chat as rag_chat, clear_data # Added clear_data
 import uvicorn
 
+from app.main import ingest_urls, chat as rag_chat, clear_data
+from app.config import MAX_URLS_PER_REQUEST
+from app.vectordb.vector_store import VectorStoreManager
+from app.observability.logger import logger
+
 app = FastAPI(title="Advanced RAG Chatbot API")
+
 
 # Data models for requests
 class IngestRequest(BaseModel):
     urls: List[str]
 
+
 class ChatRequest(BaseModel):
     session_id: str
     query: str
 
+
 @app.post("/ingest")
-async def handle_ingestion(request: IngestRequest):
+def handle_ingestion(request: IngestRequest):
+    if not request.urls:
+        raise HTTPException(status_code=400, detail="'urls' must not be empty.")
+
+    if len(request.urls) > MAX_URLS_PER_REQUEST:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many URLs: got {len(request.urls)}, max is {MAX_URLS_PER_REQUEST}."
+        )
+
     try:
-        ingest_urls(request.urls)
-        return {"message": "Ingestion successful", "urls": request.urls}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        result = ingest_urls(request.urls)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error during ingestion")
+        raise HTTPException(status_code=500, detail="Ingestion failed due to an internal error.")
+
+    if not result["ingested"]:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "No URLs could be ingested.", "failed": result["failed"]}
+        )
+
+    return result
+
 
 @app.post("/chat")
-async def handle_chat(request: ChatRequest):
+def handle_chat(request: ChatRequest):
     try:
-        # Note: This returns the generator/response from app.main.chat
-        response = rag_chat(request.query, session_id=request.session_id)
-        return response
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        return rag_chat(request.query, session_id=request.session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error during chat")
+        raise HTTPException(status_code=500, detail="Chat failed due to an internal error.")
+
 
 @app.post("/clear")
-async def handle_clear():
+def handle_clear():
     """
     Endpoint to trigger a full system wipe.
-    Deletes physical files and re-initializes global variables.
+    Clears the Qdrant collection and conversation memory.
     """
     try:
         clear_data()
         return {"message": "Knowledge base and memory cleared successfully."}
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error during clear")
+        raise HTTPException(status_code=500, detail="Clear failed due to an internal error.")
+
+
+@app.get("/health")
+def health():
+    """Checks that Qdrant is reachable and configured."""
+    try:
+        VectorStoreManager.client().get_collections()
+        return {"status": "ok"}
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception:
+        logger.exception("Health check failed")
+        raise HTTPException(status_code=503, detail="Qdrant is unreachable.")
+
+
+@app.get("/stats")
+def stats():
+    try:
+        return {
+            "chunks": VectorStoreManager.count(),
+            "sources": VectorStoreManager.list_sources(),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error fetching stats")
+        raise HTTPException(status_code=500, detail="Could not fetch stats due to an internal error.")
+
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
