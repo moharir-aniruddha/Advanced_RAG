@@ -1,9 +1,9 @@
 langchain
-langchain-community
 langchain-huggingface
 langchain-text-splitters
 
-faiss-cpu
+qdrant-client
+fastembed
 
 sentence-transformers
 huggingface-hub
@@ -14,7 +14,6 @@ requests
 python-dotenv
 
 langchain-groq
-rank-bm25
 fastapi
 uvicorn
 streamlit
