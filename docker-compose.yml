@@ -1,13 +1,17 @@
 services:
   backend:
-    image: advanced-rag-backend:v1
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "8000:8000"
     environment:
       - GROQ_API_KEY=${GROQ_API_KEY}
 
   frontend:
-    image: advanced-rag-frontend:v1
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
     ports:
       - "8501:8501"
     environment:

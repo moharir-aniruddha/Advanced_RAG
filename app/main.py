@@ -57,7 +57,8 @@ def ingest_urls(urls: list):
 def chat(query, session_id="default_session"):
     """
     Routes the query to the generator.
-    Returns a generator object for streaming to the UI.
+    Returns a dict with "answer" (str) and "sources" (list[str]).
+    Streaming is not implemented yet; the response is returned in full.
     """
     return generator.generate_response(query, session_id=session_id)
 
