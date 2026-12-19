@@ -21,14 +21,14 @@ class Reranker:
     def rerank(self, queries, documents):
         """
         Scores every document against every query in `queries` (the original
-        query plus each agent sub-query). A chunk fetched by one sub-query can
+        query plus each sub-query). A chunk fetched by one sub-query can
         score poorly against the broader original query text even when it's
         exactly the right chunk, so each document's final score is the BEST
         (max) score it gets across all queries -- it only needs to match one
         of them well.
 
-        Returns a list of (doc, best_score, best_query) tuples, sorted by
-        best_score descending, truncated to FINAL_TOP_K.
+        Returns a list of (doc, best_score) tuples, sorted by best_score
+        descending, truncated to FINAL_TOP_K.
         """
         if not documents:
             return []
@@ -51,17 +51,18 @@ class Reranker:
                 best_score[doc_idx] = score
                 best_query[doc_idx] = pair_queries[i]
 
-        scored_docs = list(zip(documents, best_score, best_query))
+        scored = list(zip(documents, best_score, best_query))
 
-        scored_docs.sort(
+        scored.sort(
             key=lambda x: x[1],
             reverse=True
         )
 
         top_preview = ", ".join(
             f"{float(score):.4f} (query: '{q}')"
-            for _, score, q in scored_docs[:3]
+            for _, score, q in scored[:3]
         )
         logger.info(f"Reranker top scores: {top_preview}")
 
-        return scored_docs[:FINAL_TOP_K]
+        top_k = scored[:FINAL_TOP_K]
+        return [(doc, score) for doc, score, _ in top_k]

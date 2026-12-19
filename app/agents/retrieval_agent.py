@@ -1,5 +1,6 @@
+import time
+
 from app.config import (
-    MAX_RETRIEVAL_RETRIES,
     MIN_RELEVANCE_SCORE
 )
 from app.observability.logger import (
@@ -23,62 +24,68 @@ class RetrievalAgent:
             query,
             chat_history
     ):
-        current_query = query
-        rewritten_queries = []
+        """
+        Returns a dict:
+        {
+            "status": "ok" | "empty_kb" | "low_confidence",
+            "docs": [(doc, score)],
+            "queries": [...],
+            "timings": {"rewrite_ms", "retrieve_ms", "rerank_ms"}
+        }
+        """
+        timings = {"rewrite_ms": 0.0, "retrieve_ms": 0.0, "rerank_ms": 0.0}
 
-        for attempt in range(MAX_RETRIEVAL_RETRIES):
-            logger.info(f"Retrieval Attempt: {attempt + 1}")
+        t0 = time.time()
+        rewritten_queries = self.query_rewriter.rewrite(
+            query,
+            chat_history
+        )
+        timings["rewrite_ms"] = round((time.time() - t0) * 1000, 2)
 
-            rewritten_queries = self.query_rewriter.rewrite(
-                current_query,
-                chat_history
-            )
+        logger.info(f"Agent Sub-Queries: {rewritten_queries}")
 
-            logger.info(f"Agent Sub-Queries: {rewritten_queries}")
+        # Search with the original query AND every sub-query -- the original
+        # phrasing can retrieve chunks a narrower sub-query misses, and vice
+        # versa.
+        all_queries = list(dict.fromkeys([query, *rewritten_queries]))
 
-            all_retrieved_docs = []
-            for sub_q in rewritten_queries:
-                docs = self.retriever.retrieve(sub_q)
-                all_retrieved_docs.extend(docs)
+        t0 = time.time()
+        all_retrieved_docs = []
+        for q in all_queries:
+            all_retrieved_docs.extend(self.retriever.retrieve(q))
+        timings["retrieve_ms"] = round((time.time() - t0) * 1000, 2)
 
-            unique_docs = []
-            seen_content = set()
-            for doc in all_retrieved_docs:
-                if doc.page_content not in seen_content:
-                    unique_docs.append(doc)
-                    seen_content.add(doc.page_content)
+        # Dedupe by (source, chunk_index) -- a chunk's stable identity in
+        # Qdrant -- instead of raw text, which could coincidentally repeat.
+        unique_docs = []
+        seen = set()
+        for doc in all_retrieved_docs:
+            key = (doc.metadata.get("source"), doc.metadata.get("chunk_index"))
+            if key not in seen:
+                unique_docs.append(doc)
+                seen.add(key)
 
-            if not unique_docs:
-                logger.info("No documents found in database.")
-                # If the database is physically empty, stop retrying immediately
-                return (", ".join(rewritten_queries), [])
+        if not unique_docs:
+            logger.info("No documents found in database.")
+            return {
+                "status": "empty_kb",
+                "docs": [],
+                "queries": all_queries,
+                "timings": timings,
+            }
 
-            # Score against the original query AND every sub-query, not just
-            # the original query, so sub-query-specific chunks aren't
-            # penalized for not matching the broader original phrasing.
-            rerank_queries = list(dict.fromkeys([query, *rewritten_queries]))
-            scored_docs = self.reranker.rerank(rerank_queries, unique_docs)
+        t0 = time.time()
+        scored_docs = self.reranker.rerank(all_queries, unique_docs)
+        timings["rerank_ms"] = round((time.time() - t0) * 1000, 2)
 
-            if not scored_docs:
-                continue
+        best_score = scored_docs[0][1]
+        status = "ok" if best_score >= MIN_RELEVANCE_SCORE else "low_confidence"
 
-            top_doc, top_score, top_query = scored_docs[0]
+        logger.info(f"Retrieval status: {status} (best score: {best_score})")
 
-            logger.info(f"Top Relevance Score: {top_score} (query: '{top_query}')")
-
-            if top_score >= MIN_RELEVANCE_SCORE:
-                logger.info("Retrieval successful.")
-                reranked_docs = [doc for doc, _, _ in scored_docs]
-                return (
-                    ", ".join(rewritten_queries),
-                    reranked_docs
-                )
-
-            logger.info("Weak retrieval detected. Retrying...")
-            current_query = f"{query} detailed explanation"
-
-        # --- GUARDRAIL FIX ---
-        # If we exit the loop without hitting MIN_RELEVANCE_SCORE,
-        # return an empty list to signal the generator to block the LLM.
-        logger.info("Max retries reached without relevant results. Returning empty list.")
-        return (", ".join(rewritten_queries) if rewritten_queries else query, [])
+        return {
+            "status": status,
+            "docs": scored_docs,
+            "queries": all_queries,
+            "timings": timings,
+        }
