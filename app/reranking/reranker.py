@@ -18,32 +18,50 @@ class Reranker:
             RERANKER_MODEL
         )
 
-    def rerank(self, query, documents):
+    def rerank(self, queries, documents):
+        """
+        Scores every document against every query in `queries` (the original
+        query plus each agent sub-query). A chunk fetched by one sub-query can
+        score poorly against the broader original query text even when it's
+        exactly the right chunk, so each document's final score is the BEST
+        (max) score it gets across all queries -- it only needs to match one
+        of them well.
 
-        pairs = [
-            (query, doc.page_content)
-            for doc in documents
-        ]
+        Returns a list of (doc, best_score, best_query) tuples, sorted by
+        best_score descending, truncated to FINAL_TOP_K.
+        """
+        if not documents:
+            return []
+
+        pairs = []
+        pair_queries = []
+        for doc in documents:
+            for q in queries:
+                pairs.append((q, doc.page_content))
+                pair_queries.append(q)
 
         scores = self.model.predict(pairs)
 
-        scored_docs = list(
-            zip(documents, scores)
-        )
+        best_score = [float("-inf")] * len(documents)
+        best_query = [None] * len(documents)
+
+        for i, score in enumerate(scores):
+            doc_idx = i // len(queries)
+            if score > best_score[doc_idx]:
+                best_score[doc_idx] = score
+                best_query[doc_idx] = pair_queries[i]
+
+        scored_docs = list(zip(documents, best_score, best_query))
 
         scored_docs.sort(
             key=lambda x: x[1],
             reverse=True
         )
 
-        logger.info(
-            f"Reranker Scores: "
-            f"{[float(score) for _, score in scored_docs]}"
+        top_preview = ", ".join(
+            f"{float(score):.4f} (query: '{q}')"
+            for _, score, q in scored_docs[:3]
         )
+        logger.info(f"Reranker top scores: {top_preview}")
 
-        reranked_docs = [
-            doc
-            for doc, score in scored_docs[:FINAL_TOP_K]
-        ]
-
-        return reranked_docs
+        return scored_docs[:FINAL_TOP_K]

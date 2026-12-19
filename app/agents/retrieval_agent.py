@@ -25,7 +25,6 @@ class RetrievalAgent:
     ):
         current_query = query
         rewritten_queries = []
-        reranked_docs = []
 
         for attempt in range(MAX_RETRIEVAL_RETRIES):
             logger.info(f"Retrieval Attempt: {attempt + 1}")
@@ -54,23 +53,22 @@ class RetrievalAgent:
                 # If the database is physically empty, stop retrying immediately
                 return (", ".join(rewritten_queries), [])
 
-            reranked_docs = self.reranker.rerank(
-                query,
-                unique_docs
-            )
+            # Score against the original query AND every sub-query, not just
+            # the original query, so sub-query-specific chunks aren't
+            # penalized for not matching the broader original phrasing.
+            rerank_queries = list(dict.fromkeys([query, *rewritten_queries]))
+            scored_docs = self.reranker.rerank(rerank_queries, unique_docs)
 
-            if not reranked_docs:
+            if not scored_docs:
                 continue
 
-            top_doc = reranked_docs[0]
-            top_score = self.reranker.model.predict([
-                (query, top_doc.page_content)
-            ])[0]
+            top_doc, top_score, top_query = scored_docs[0]
 
-            logger.info(f"Top Relevance Score: {top_score}")
+            logger.info(f"Top Relevance Score: {top_score} (query: '{top_query}')")
 
             if top_score >= MIN_RELEVANCE_SCORE:
                 logger.info("Retrieval successful.")
+                reranked_docs = [doc for doc, _, _ in scored_docs]
                 return (
                     ", ".join(rewritten_queries),
                     reranked_docs
