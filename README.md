@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.11+-blue?style=for-the-badge&logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-green?style=for-the-badge&logo=fastapi)
 ![LangChain](https://img.shields.io/badge/LangChain-RAG_Framework-black?style=for-the-badge)
-![FAISS](https://img.shields.io/badge/FAISS-Vector_Search-orange?style=for-the-badge)
+![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC244C?style=for-the-badge)
 ![Groq](https://img.shields.io/badge/Groq-LLM_Inference-red?style=for-the-badge)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Frontend-ff4b4b?style=for-the-badge&logo=streamlit)
 
@@ -45,7 +45,7 @@ LLMs frequently generate inaccurate answers not grounded in the source documenta
 Basic RAG systems fail to handle complex questions requiring decomposition into smaller searchable tasks.
 
 ### 🔹 Memory Persistence Across Resets
-Deleting a vector database alone does not reset everything — in-memory chains and conversation history also need to be rebuilt.
+Resetting storage without also resetting in-memory conversation state (or vice versa) can leave a system in an inconsistent state if the two aren't both handled deliberately.
 
 ### 🔹 Weak Grounding Mechanisms
 Many systems continue generating responses even when relevant information is unavailable.
@@ -69,10 +69,12 @@ The project implements an **Agentic RAG Architecture** aiming for:
 A dedicated Query Agent rewrites and decomposes user prompts into optimized sub-queries for improved retrieval coverage.
 
 ### 🔹 Hybrid Retrieval Engine
-The system combines:
+Retrieval runs against **Qdrant Cloud**, which stores both:
 
-- **FAISS Vector Search** → Semantic similarity retrieval
-- **BM25 Retrieval** → Exact keyword matching
+- **Dense vectors** → Semantic similarity retrieval
+- **BM25 sparse vectors** → Exact keyword matching
+
+The two are fused server-side using Reciprocal Rank Fusion (RRF).
 
 ### 🔹 Neural Reranking Pipeline
 A Cross-Encoder reranks retrieved documents based on semantic relevance to the query.
@@ -86,10 +88,10 @@ The system keeps a short in-memory history per session ID so follow-up questions
 ### 🔹 Atomic Reset
 A one-click reset:
 
-- Deletes the `vectorstore/` directory (FAISS index + the pickled BM25 document store)
-- Re-creates the in-memory LLM, conversation memory, and generator/retriever/reranker chain
+- Deletes and recreates the Qdrant collection (empty)
+- Clears conversation memory for every session, in place
 
-This clears both the files on disk and the current process's in-memory state. It does not affect any other running process.
+The LLM client and the retrieval/reranking/query-rewriting chain are not rebuilt -- nothing about them depends on what's stored in Qdrant, so there's nothing to reinitialize.
 
 ---
 
@@ -115,8 +117,7 @@ This clears both the files on disk and the current process's in-memory state. It
 - Python 3.11+
 - FastAPI
 - LangChain
-- FAISS
-- BM25 Retrieval
+- Qdrant Cloud (dense + BM25 sparse vectors, Reciprocal Rank Fusion)
 - Hugging Face Transformers
 - Sentence Transformers
 - Pydantic
@@ -190,13 +191,14 @@ Documents are split into overlapping chunks using LangChain's `RecursiveCharacte
 ### 🔹 Embedding Generation
 Each chunk is converted into vector embeddings using a Hugging Face sentence-transformer model.
 
-### 🔹 Dual Indexing
+### 🔹 Dual Indexing (Qdrant Cloud)
+Each chunk is stored as a single Qdrant point with two vector types:
 
-#### FAISS
-Stores vector embeddings for semantic similarity retrieval.
+#### Dense vectors
+Semantic similarity retrieval.
 
-#### BM25
-Stores keyword indexes for exact lexical matching.
+#### BM25 sparse vectors
+Exact keyword matching, via an IDF-weighted sparse embedding model.
 
 ---
 
@@ -212,10 +214,12 @@ When the user submits a query, the system triggers a multi-stage retrieval pipel
 The Query Agent rewrites and decomposes the user query into optimized retrieval tasks.
 
 ### 🔹 Hybrid Retrieval
-The system simultaneously queries:
+A single Qdrant query combines:
 
-- FAISS Vector Index
-- BM25 Keyword Index
+- The dense vector index (semantic similarity)
+- The BM25 sparse vector index (keyword matching)
+
+fused server-side with Reciprocal Rank Fusion (RRF).
 
 ### 🔹 Neural Reranking
 A Cross-Encoder model reranks all retrieved documents based on semantic relevance.
@@ -237,8 +241,10 @@ Source URLs for the documents used are returned alongside the answer.
 
 The reset controller:
 
-- Deletes the `vectorstore/` directory and recreates it empty
-- Re-initializes the LLM client, conversation memory, and the generator/retriever/reranker chain in memory
+- Deletes and recreates the Qdrant collection, empty
+- Clears conversation memory for every session in place
+
+It does not rebuild the LLM client or the retrieval/reranking chain.
 
 ---
 
@@ -295,6 +301,28 @@ Copy `.env.example` to `.env` and fill in your key:
 ```env
 GROQ_API_KEY=your_groq_api_key_here
 ```
+
+---
+
+# 6️⃣ Qdrant Setup
+
+This project stores vectors in [Qdrant Cloud](https://cloud.qdrant.io/) instead of a local file.
+
+1. Create a free cluster at https://cloud.qdrant.io/ (or run a Qdrant instance yourself).
+2. Put the cluster URL and an API key in `.env`:
+
+```env
+QDRANT_URL=https://your-cluster-url.qdrant.io
+QDRANT_API_KEY=your_qdrant_api_key_here
+```
+
+3. Verify the connection:
+
+```bash
+python -m scripts.check_qdrant
+```
+
+This creates the collection if it doesn't exist yet, and prints the collection name and how many chunks are currently stored.
 
 ---
 
@@ -362,19 +390,20 @@ advanced_rag/
 │   ├── config.py              # Central config (model names, chunk sizes, thresholds)
 │   ├── embeddings/            # Hugging Face embedding model factory
 │   ├── generation/            # Prompting + LLM response generation
-│   ├── ingestion/              # URL loading + chunking
+│   ├── ingestion/              # URL validation + loading + chunking
 │   ├── llm/                     # Groq LLM client factory
 │   ├── main.py                   # ingest_urls / chat / clear_data entry points
 │   ├── memory/                    # In-memory per-session conversation history
 │   ├── observability/              # Logging + evaluation placeholder
 │   ├── query_transform/             # Query rewriting/decomposition
 │   ├── reranking/                    # Cross-encoder reranker
-│   ├── retrieval/                     # Vector + BM25 + hybrid retrievers
-│   └── vectordb/                       # FAISS + pickled document store management
+│   ├── retrieval/                     # Hybrid retriever (delegates to Qdrant)
+│   └── vectordb/                       # Qdrant client wrapper (dense + BM25 sparse)
 ├── ui/
 │   └── app.py                # Streamlit frontend
 ├── scripts/
-│   └── smoke_test.py          # Manual end-to-end smoke test (see above)
+│   ├── check_qdrant.py         # Verifies Qdrant connectivity/config
+│   └── smoke_test.py            # Manual end-to-end smoke test (see above)
 ├── assets/                     # README images
 ├── Dockerfile                   # Backend image
 ├── Dockerfile.frontend           # Frontend image
@@ -407,8 +436,6 @@ advanced_rag/
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
 - **No automated evaluation yet** — `app/observability/evaluator.py` is a placeholder; there is no measured retrieval-quality or answer-quality metric in this repo.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
-- **Duplicate chunks on re-ingestion** — ingesting the same URL twice appends new chunks without deduplicating against what's already stored, so the same content can end up indexed more than once.
-- **Pickle-based document store** — the document list used to build the BM25 index (`vectorstore/documents.pkl`) is stored with Python's `pickle`, which is not a safe format to load from an untrusted source.
 - **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
 - **No test suite / CI** — `scripts/smoke_test.py` is a manual script, not automated tests.
 
@@ -417,7 +444,6 @@ advanced_rag/
 # 🗺️ Roadmap
 
 - [ ] Automated evaluation metrics for retrieval and answer quality
-- [ ] Move off the file-based FAISS/pickle store to a proper vector database
 - [ ] Rebuild the agentic retrieval loop on LangGraph
 - [ ] Streaming responses from the backend to the UI
 - [ ] Automated test suite and CI
