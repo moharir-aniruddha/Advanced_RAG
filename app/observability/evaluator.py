@@ -1,3 +1,4 @@
+# Placeholder for upcoming evaluation work; not wired into the pipeline yet.
 class RetrievalEvaluator:
 
     @staticmethod

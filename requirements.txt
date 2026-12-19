@@ -11,11 +11,8 @@ huggingface-hub
 beautifulsoup4
 requests
 
-pypdf
-
 python-dotenv
 
-tqdm
 langchain-groq
 rank-bm25
 fastapi

@@ -1,6 +1,7 @@
 from app.retrieval.vector_retriever import VectorRetriever
 from langchain_community.retrievers import BM25Retriever
 from app.vectordb.vector_store import VectorStoreManager
+from app.config import BM25_TOP_K
 from app.observability.logger import logger
 
 
@@ -15,7 +16,7 @@ class HybridRetriever:
         if docs:
             # BM25 requires at least one document to initialize
             self.bm25_retriever = BM25Retriever.from_documents(docs)
-            self.bm25_retriever.k = 5
+            self.bm25_retriever.k = BM25_TOP_K
             logger.info("HybridRetriever: BM25 initialized with existing documents.")
         else:
             self.bm25_retriever = None
