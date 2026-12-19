@@ -1,4 +1,13 @@
 .venv
 .git
-__pycache__
-logs
+.idea
+__pycache__/
+*.pyc
+logs/
+.env
+.env.*
+vectorstore/
+*.zip
+assets/
+test_phase1.py
+scripts/
