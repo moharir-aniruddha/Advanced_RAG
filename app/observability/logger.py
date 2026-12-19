@@ -1,15 +1,13 @@
 import logging
+from pathlib import Path
 
-import os
 
-
-LOG_DIR = "logs"
-
-os.makedirs(LOG_DIR, exist_ok=True)
+LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 
 logging.basicConfig(
-    filename=f"{LOG_DIR}/rag_logs.log",
+    filename=str(LOG_DIR / "rag_logs.log"),
     level=logging.INFO,
     format=(
         "%(asctime)s | "

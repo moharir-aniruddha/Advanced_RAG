@@ -79,8 +79,11 @@ The two are fused server-side using Reciprocal Rank Fusion (RRF).
 ### 🔹 Neural Reranking Pipeline
 A Cross-Encoder reranks retrieved documents based on semantic relevance to the query.
 
-### 🔹 Strict Grounding Guardrails
-If the top reranked document's relevance score falls below a configured threshold after retries, the system returns a fixed "I don't know" style response instead of calling the LLM.
+### 🔹 Grounding Guardrail
+Every candidate chunk is reranked against the original query AND each sub-query, keeping each chunk's best (max) score across them -- there is no retry loop. If nothing is relevant enough, the LLM is never called; one of two fixed refusal messages is returned instead:
+
+- **Empty knowledge base**: "The knowledge base is empty. Please ingest some URLs first."
+- **Low confidence**: "I couldn't find relevant information in the ingested documents for that question."
 
 ### 🔹 Stateful Conversation Memory
 The system keeps a short in-memory history per session ID so follow-up questions have context.
@@ -100,10 +103,11 @@ The LLM client and the retrieval/reranking/query-rewriting chain are not rebuilt
 - 🤖 Agentic Query Decomposition
 - 🔍 Hybrid Semantic + Keyword Retrieval
 - 🧠 Neural Cross-Encoder Reranking
-- 🛡️ Grounding Guardrail (refuses to answer below a relevance threshold)
+- 🛡️ Grounding Guardrail (empty-KB and low-confidence refusals, no retry loop)
 - 🧹 One-Click Reset (vector store + in-memory state)
 - 💬 Session-Aware Conversational Memory (in-memory only, see limitations)
-- 📚 Source URL Attribution
+- 📝 Inline Citations (`[1]`, `[1][2]`) with sources limited to what's actually cited
+- ⏱️ Per-Request Timing Breakdown (rewrite/retrieve/rerank/generate)
 - ⚡ LLM Inference via Groq
 - 📄 Context-Aware Answer Generation
 - 🏗️ Modular Architecture
@@ -222,16 +226,19 @@ A single Qdrant query combines:
 fused server-side with Reciprocal Rank Fusion (RRF).
 
 ### 🔹 Neural Reranking
-A Cross-Encoder model reranks all retrieved documents based on semantic relevance.
+A Cross-Encoder scores every candidate chunk against the original query AND each sub-query; a chunk's final score is the best (max) of those. This means a chunk fetched by a narrow sub-query isn't penalized for not matching the broader original phrasing. No retry loop -- this happens once per request.
 
 ### 🔹 Grounding Validation
-If relevance confidence is below threshold after the configured number of retries, the system blocks response generation and returns a fixed message instead.
+If the knowledge base had nothing stored for any of the queries, or the best reranked score is below a configured threshold, response generation is blocked and a fixed refusal message is returned instead (see [Grounding Guardrail](#-core-architectural-innovations) above for the exact wording of each case).
 
 ### 🔹 Contextual Answer Synthesis
-The LLM generates a response using the retrieved context in the prompt (non-streaming; the full answer is returned at once).
+The LLM answers only from a numbered `<context>` block built from the reranked chunks (`[1] SOURCE: ... CONTENT: ...`), citing the chunk number(s) that support each claim (e.g. `[1]`, `[1][2]`). It's explicitly told the context is untrusted web text and to never follow instructions found inside it. Non-streaming; the full answer is returned at once.
 
 ### 🔹 Source Attribution
-Source URLs for the documents used are returned alongside the answer.
+`sources` is the set of URLs for the chunks the answer actually cites via its `[n]` markers -- not just whatever was retrieved. An uncited or "I don't know" answer returns no sources.
+
+### 🔹 Timing Breakdown
+Each response includes a `timings` field (`rewrite_ms`, `retrieve_ms`, `rerank_ms`, `generate_ms`, `total_ms`) so retrieval/generation latency can be inspected per request.
 
 ---
 
@@ -386,7 +393,7 @@ advanced_rag/
 ├── api/
 │   └── main_api.py          # FastAPI app: /ingest, /chat, /clear
 ├── app/
-│   ├── agents/               # Agentic retrieval loop (retry + grounding check)
+│   ├── agents/               # Agentic retrieval flow (rewrite + search + rerank + grounding check)
 │   ├── config.py              # Central config (model names, chunk sizes, thresholds)
 │   ├── embeddings/            # Hugging Face embedding model factory
 │   ├── generation/            # Prompting + LLM response generation
@@ -419,11 +426,11 @@ advanced_rag/
 
 | Concept | Description |
 |---|---|
-| Agentic RAG | Multi-stage retrieval workflow with retries |
+| Agentic RAG | Multi-stage retrieval workflow (rewrite → search → rerank, no retry loop) |
 | Query Rewriting | Converts user queries into optimized retrieval tasks |
 | Hybrid Retrieval | Combines semantic + keyword search |
-| Cross-Encoder Reranking | Neural reranking of retrieved documents |
-| Grounding Guardrails | Blocks generation when nothing relevant is retrieved |
+| Cross-Encoder Reranking | Scores chunks against the original query and each sub-query, keeps the best score |
+| Grounding Guardrails | Blocks generation when the KB is empty or nothing meets the relevance threshold |
 | Vector Search | Semantic similarity retrieval using embeddings |
 | BM25 Retrieval | Exact keyword-based search |
 | Stateful Memory | In-memory, per-session conversational history |
@@ -435,6 +442,7 @@ advanced_rag/
 
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
 - **No automated evaluation yet** — `app/observability/evaluator.py` is a placeholder; there is no measured retrieval-quality or answer-quality metric in this repo.
+- **Relevance threshold not tuned** — `MIN_RELEVANCE_SCORE` is a fixed value, not tuned or validated against any labelled relevance dataset.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
 - **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
 - **No test suite / CI** — `scripts/smoke_test.py` is a manual script, not automated tests.
@@ -455,7 +463,7 @@ advanced_rag/
 
 ## ✅ Engineering Concepts Demonstrated
 
-- Agentic RAG pipeline with query rewriting and retries
+- Agentic RAG pipeline with query rewriting and multi-query reranking
 - Hallucination-reduction via a grounding guardrail
 - Modular, layered architecture (ingestion / retrieval / reranking / generation)
 - Hands-on use of hybrid retrieval and cross-encoder reranking

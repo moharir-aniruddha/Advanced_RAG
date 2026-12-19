@@ -109,6 +109,7 @@ if prompt := st.chat_input("Ask me anything about the ingested docs..."):
                     data = response.json()
                     answer = data.get("answer", "No answer received.")
                     sources = data.get("sources", [])
+                    timings = data.get("timings")
 
                     # Display Answer
                     st.markdown(answer)
@@ -118,6 +119,12 @@ if prompt := st.chat_input("Ask me anything about the ingested docs..."):
                         with st.expander("View Sources"):
                             for s in sources:
                                 st.write(f"- {s}")
+
+                    # Display timing breakdown if present
+                    if timings:
+                        with st.expander("Details"):
+                            for key, value in timings.items():
+                                st.write(f"- {key}: {value} ms")
 
                     # Update history
                     st.session_state.messages.append({"role": "assistant", "content": answer})
