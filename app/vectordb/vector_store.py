@@ -1,76 +1,224 @@
-import pickle
-import os
-import shutil
-from langchain_community.vectorstores import FAISS
-from app.embeddings.embedding_model import get_embedding_model
-from app.config import VECTOR_DB_PATH
+import uuid
+from typing import List, Optional
 
-DOCUMENT_STORE_PATH = "vectorstore/documents.pkl"
+from langchain_core.documents import Document
+from qdrant_client import QdrantClient, models
+from fastembed import SparseTextEmbedding
+
+from app.config import (
+    QDRANT_URL,
+    QDRANT_API_KEY,
+    QDRANT_COLLECTION,
+    VECTOR_TOP_K,
+    BM25_TOP_K,
+    FUSION_TOP_K,
+)
+from app.embeddings.embedding_model import get_embedding_model
+from app.observability.logger import logger
+
+SPARSE_MODEL_NAME = "Qdrant/bm25"
+UPSERT_BATCH_SIZE = 64
+SCROLL_BATCH_SIZE = 256
 
 
 class VectorStoreManager:
-    @staticmethod
-    def create_vector_store(new_chunks):
-        embedding_model = get_embedding_model()
+    """Qdrant-backed vector store: dense (semantic) + sparse (BM25) vectors,
+    fused at query time with Reciprocal Rank Fusion. Client and models are
+    cached as class-level singletons so they are only ever loaded once."""
 
-        # 1. Update/Merge the FAISS Index
-        if os.path.exists(VECTOR_DB_PATH) and os.path.isdir(VECTOR_DB_PATH):
-            print(f"Updating existing vector store at {VECTOR_DB_PATH}")
-            vectorstore = FAISS.load_local(
-                VECTOR_DB_PATH,
-                embedding_model,
-                allow_dangerous_deserialization=True
-            )
-            vectorstore.add_documents(new_chunks)
-        else:
-            print("Creating fresh vector store...")
-            vectorstore = FAISS.from_documents(new_chunks, embedding_model)
+    _client: Optional[QdrantClient] = None
+    _dense_model = None
+    _sparse_model = None
 
-        vectorstore.save_local(VECTOR_DB_PATH)
+    @classmethod
+    def client(cls) -> QdrantClient:
+        if cls._client is None:
+            if not QDRANT_URL or not QDRANT_API_KEY:
+                raise ValueError(
+                    "QDRANT_URL and QDRANT_API_KEY are not set. Add them to your "
+                    ".env file (see .env.example) before using the vector store."
+                )
+            cls._client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
+        return cls._client
 
-        # 2. Update/Merge the Documents List (for BM25)
-        all_docs = []
-        if os.path.exists(DOCUMENT_STORE_PATH):
-            with open(DOCUMENT_STORE_PATH, "rb") as f:
-                all_docs = pickle.load(f)
+    @classmethod
+    def _dense(cls):
+        if cls._dense_model is None:
+            cls._dense_model = get_embedding_model()
+        return cls._dense_model
 
-        all_docs.extend(new_chunks)
-
-        with open(DOCUMENT_STORE_PATH, "wb") as f:
-            pickle.dump(all_docs, f)
-
-        return vectorstore
-
-    @staticmethod
-    def clear_database():
-        """Helper to delete old data files physically."""
-        if os.path.exists("vectorstore"):
-            shutil.rmtree("vectorstore")
-            # Recreate the folder structure so it's ready for new data
-            os.makedirs("vectorstore")
-            print("Database files cleared successfully.")
+    @classmethod
+    def _sparse(cls):
+        if cls._sparse_model is None:
+            cls._sparse_model = SparseTextEmbedding(SPARSE_MODEL_NAME)
+        return cls._sparse_model
 
     @staticmethod
-    def load_vector_store():
-        """Defensive loading to prevent crashes when the DB is empty."""
-        embedding_model = get_embedding_model()
-
-        # Check if the specific FAISS index file exists before loading
-        index_file = os.path.join(VECTOR_DB_PATH, "index.faiss")
-        if not os.path.exists(index_file):
-            print("No FAISS index found. Returning None.")
-            return None
-
-        return FAISS.load_local(
-            VECTOR_DB_PATH,
-            embedding_model,
-            allow_dangerous_deserialization=True
+    def _to_sparse_vector(embedding) -> models.SparseVector:
+        return models.SparseVector(
+            indices=embedding.indices.tolist(),
+            values=embedding.values.tolist(),
         )
 
-    @staticmethod
-    def load_documents():
-        """Returns an empty list if the documents file doesn't exist."""
-        if not os.path.exists(DOCUMENT_STORE_PATH):
+    @classmethod
+    def ensure_collection(cls):
+        client = cls.client()
+        if client.collection_exists(QDRANT_COLLECTION):
+            return
+
+        dim = len(cls._dense().embed_query("dimension probe"))
+
+        client.create_collection(
+            collection_name=QDRANT_COLLECTION,
+            vectors_config={
+                "dense": models.VectorParams(size=dim, distance=models.Distance.COSINE)
+            },
+            sparse_vectors_config={
+                "bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)
+            },
+        )
+
+        try:
+            client.create_payload_index(
+                collection_name=QDRANT_COLLECTION,
+                field_name="source",
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+        except Exception as e:
+            logger.warning(f"VectorStoreManager: could not create payload index on 'source': {e}")
+
+    @classmethod
+    def upsert_chunks(cls, chunks) -> int:
+        """Embeds and stores chunks, grouped by source. Each source's old
+        chunks are deleted first, so re-ingesting a URL replaces rather than
+        duplicates its content."""
+        if not chunks:
+            return 0
+
+        cls.ensure_collection()
+        client = cls.client()
+
+        by_source = {}
+        for chunk in chunks:
+            source = chunk.metadata.get("source", "Unknown")
+            by_source.setdefault(source, []).append(chunk)
+
+        total_upserted = 0
+        for source, source_chunks in by_source.items():
+            cls.delete_source(source)
+
+            texts = [chunk.page_content for chunk in source_chunks]
+            dense_vectors = cls._dense().embed_documents(texts)
+            sparse_embeddings = list(cls._sparse().embed(texts))
+
+            points = []
+            for chunk_index, (chunk, dense_vec, sparse_emb) in enumerate(
+                zip(source_chunks, dense_vectors, sparse_embeddings)
+            ):
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{chunk_index}"))
+                payload = {
+                    **chunk.metadata,
+                    "source": source,
+                    "chunk_index": chunk_index,
+                    "text": chunk.page_content,
+                }
+                points.append(
+                    models.PointStruct(
+                        id=point_id,
+                        vector={
+                            "dense": dense_vec,
+                            "bm25": cls._to_sparse_vector(sparse_emb),
+                        },
+                        payload=payload,
+                    )
+                )
+
+            for batch_start in range(0, len(points), UPSERT_BATCH_SIZE):
+                batch = points[batch_start:batch_start + UPSERT_BATCH_SIZE]
+                client.upsert(collection_name=QDRANT_COLLECTION, points=batch, wait=True)
+
+            total_upserted += len(points)
+
+        return total_upserted
+
+    @classmethod
+    def delete_source(cls, source):
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return
+        client.delete(
+            collection_name=QDRANT_COLLECTION,
+            points_selector=models.FilterSelector(
+                filter=models.Filter(
+                    must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]
+                )
+            ),
+            wait=True,
+        )
+
+    @classmethod
+    def clear_database(cls):
+        client = cls.client()
+        if client.collection_exists(QDRANT_COLLECTION):
+            client.delete_collection(QDRANT_COLLECTION)
+        cls.ensure_collection()
+
+    @classmethod
+    def search(cls, query, limit=None) -> List[Document]:
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
             return []
-        with open(DOCUMENT_STORE_PATH, "rb") as f:
-            return pickle.load(f)
+
+        dense_vec = cls._dense().embed_query(query)
+        sparse_vec = cls._to_sparse_vector(next(cls._sparse().query_embed(query)))
+
+        results = client.query_points(
+            collection_name=QDRANT_COLLECTION,
+            prefetch=[
+                models.Prefetch(query=dense_vec, using="dense", limit=VECTOR_TOP_K),
+                models.Prefetch(query=sparse_vec, using="bm25", limit=BM25_TOP_K),
+            ],
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=limit or FUSION_TOP_K,
+            with_payload=True,
+        )
+
+        documents = []
+        for point in results.points:
+            payload = dict(point.payload or {})
+            text = payload.pop("text", "")
+            documents.append(Document(page_content=text, metadata=payload))
+
+        return documents
+
+    @classmethod
+    def count(cls) -> int:
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return 0
+        return client.count(QDRANT_COLLECTION, exact=True).count
+
+    @classmethod
+    def list_sources(cls) -> List[str]:
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return []
+
+        sources = set()
+        offset = None
+        while True:
+            points, offset = client.scroll(
+                collection_name=QDRANT_COLLECTION,
+                with_payload=["source"],
+                with_vectors=False,
+                limit=SCROLL_BATCH_SIZE,
+                offset=offset,
+            )
+            for point in points:
+                source = (point.payload or {}).get("source")
+                if source:
+                    sources.add(source)
+            if offset is None:
+                break
+
+        return sorted(sources)
