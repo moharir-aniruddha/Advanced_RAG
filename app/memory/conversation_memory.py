@@ -21,3 +21,7 @@ class ConversationMemory:
         # Keep only the last 10 messages to save context window space
         if len(self.sessions[session_id]) > 10:
             self.sessions[session_id] = self.sessions[session_id][-10:]
+
+    def clear_all(self):
+        """Wipes conversation history for every session."""
+        self.sessions = {}

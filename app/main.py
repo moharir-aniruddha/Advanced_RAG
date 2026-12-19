@@ -13,8 +13,7 @@ generator = None
 
 def initialize_system():
     """
-    Initializes or re-boots the RAG components.
-    This is called on startup and after every database wipe.
+    Initializes the RAG components. Called once at startup only.
     """
     global llm, memory, generator
 
@@ -31,27 +30,31 @@ initialize_system()
 
 
 def ingest_urls(urls: list):
-    """Processes multiple URLs and updates the system."""
-    # Assuming you updated your loader to handle multiple URLs as discussed earlier
-    # If not, you can loop through ingest_url(url)
-    docs = WebDocumentLoader.load_multiple_urls(urls)
+    """
+    Loads, chunks, and stores the given URLs in Qdrant.
 
-    if not docs:
-        print("No documents were loaded.")
-        return
+    Does NOT call initialize_system(): Qdrant is queried live on every
+    search, so newly stored chunks are searchable immediately. Re-running
+    initialize_system() here would rebuild the LLM/embedding models for
+    nothing and wipe every user's conversation memory on every ingest.
 
-    chunks = DocumentChunker.split_documents(docs)
+    Returns a dict: {"ingested": [urls], "failed": [{"url", "reason"}], "chunks": n}
+    """
+    docs, failed = WebDocumentLoader.load_multiple_urls(urls)
 
-    if not chunks:
-        print("No chunks were created.")
-        return
+    chunk_count = 0
+    if docs:
+        chunks = DocumentChunker.split_documents(docs)
+        if chunks:
+            chunk_count = VectorStoreManager.upsert_chunks(chunks)
 
-    # Save to disk
-    VectorStoreManager.create_vector_store(chunks)
+    ingested = [doc.metadata.get("source") for doc in docs]
 
-    # Re-initialize to ensure the generator's retriever loads the new data
-    initialize_system()
-    print(f"Ingestion Completed and system re-initialized for {len(urls)} URLs.")
+    return {
+        "ingested": ingested,
+        "failed": failed,
+        "chunks": chunk_count,
+    }
 
 
 def chat(query, session_id="default_session"):
@@ -66,13 +69,12 @@ def chat(query, session_id="default_session"):
 def clear_data():
     """
     The 'Nuke' function:
-    1. Physically deletes FAISS index and pickle files.
-    2. Resets the in-memory LLM, Memory, and Generator.
+    1. Deletes and recreates the Qdrant collection.
+    2. Clears conversation memory.
+    Does NOT rebuild the LLM, memory object, or generator chain -- there is
+    nothing in them that depends on what's stored in Qdrant.
     """
     print("Starting full system wipe...")
-    # 1. Clear files on disk
     VectorStoreManager.clear_database()
-
-    # 2. Reset RAM (Memory and Generator)
-    initialize_system()
-    print("System wipe and re-initialization complete.")
+    memory.clear_all()
+    print("System wipe complete.")
