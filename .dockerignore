@@ -9,5 +9,4 @@ logs/
 vectorstore/
 *.zip
 assets/
-test_phase1.py
 scripts/
