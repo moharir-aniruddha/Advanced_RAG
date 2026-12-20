@@ -1,0 +1,162 @@
+{
+  "What syntax creates an empty set in Python?": [
+    "Python syntax for creating an empty set"
+  ],
+  "What does the suffix \"AWQ\" indicate about a model’s weights?": [
+    "What does the suffix AWQ indicate about a model's weights?"
+  ],
+  "Which fort was Shivaji born at?": [
+    "Shivaji Maharaj birthplace fort name"
+  ],
+  "Which type of machine learning algorithm is modeled after the human brain's structure?": [
+    "machine learning algorithm modeled after the human brain structure"
+  ],
+  "Which list method removes and returns the last item when called without arguments?": [
+    "Python list method that removes and returns the last item when called without arguments"
+  ],
+  "Which capital served as the Peshwa's seat from 1728 to 1818?": [
+    "What capital served as the Peshwa's seat from 1728 to 1818?"
+  ],
+  "When was the Maratha Empire dissolved?": [
+    "Year the Maratha Empire was dissolved"
+  ],
+  "Which organization holds the copyright on Python versions 2.1 and newer?": [
+    "organization that holds the copyright for Python versions 2.1 and newer"
+  ],
+  "What are the three relative size names used in the original BERT series?": [
+    "What are the three relative size names used in the original BERT series?"
+  ],
+  "How do transformer-based DNA LLMs improve protein structure prediction speed compared to traditional methods, and what business advantage does AI’s ability to operate continuously provide?": [
+    "How do transformer-based DNA language models accelerate protein structure prediction compared to traditional computational methods such as Rosetta or AlphaFold?",
+    "What are the reported speed benchmarks or performance gains of transformer-based DNA LLMs versus traditional protein structure prediction pipelines?",
+    "What business advantages does AI’s ability to operate continuously (24/7) provide, especially in contexts like biotech and drug discovery?"
+  ],
+  "How can raw strings prevent backslashes from being interpreted as escape characters, and which list comprehension example shows flattening a nested list into a single list of numbers?": [
+    "Explain how raw strings in Python prevent backslashes from being interpreted as escape characters",
+    "Provide a list comprehension example that flattens a nested list into a single list of numbers"
+  ],
+  "How many times was Delhi sacked by the Marathas between 1737 and 1788, and what specific action did the Marathas take regarding the Diwan-i-Khas during one of their expeditions?": [
+    "Number of times Delhi was sacked by the Marathas between 1737 and 1788",
+    "Specific action taken by the Marathas concerning the Diwan-i-Khas during one of their expeditions to Delhi"
+  ],
+  "Which Maratha leader planned to place his nephew Vishwasrao on the Mughal throne after recapturing Delhi in 1760, and what was the outcome of the Maratha Empire’s expansion after the Third Battle of Panipat?": [
+    "Which Maratha leader planned to place his nephew Vishwasrao on the Mughal throne after recapturing Delhi in 1760?",
+    "What was the outcome of the Maratha Empire's expansion after the Third Battle of Panipat?"
+  ],
+  "In what way do DNA-based LLM embeddings enable smaller models to match larger MSA-based models on mutational outcome prediction, and how does AI’s capability to reduce human error complement this advantage in fields such as healthcare?": [
+    "How do DNA-based large language model embeddings enable smaller models to achieve performance comparable to larger multiple sequence alignment (MSA)-based models in mutational outcome prediction?",
+    "How does AI's ability to reduce human error complement the advantage of DNA-based LLM embeddings for mutational outcome prediction in healthcare settings?",
+    "What healthcare applications demonstrate the combined benefit of DNA-based LLM embeddings and AI error reduction for accurate mutational outcome prediction?"
+  ],
+  "What type of bias is described as assigning teaching roles to women and engineering roles to men, and what broader linguistic bias affects non-English perspectives?": [
+    "What is the name of the bias that assigns teaching roles to women and engineering roles to men (occupational gender stereotyping bias)?",
+    "What broader linguistic bias influences research and perspectives by favoring English over non-English languages?"
+  ],
+  "Who succeeded Shivaji as ruler, and when did Shivaji start building his navy?": [
+    "Who succeeded Shivaji as ruler of the Maratha Empire?",
+    "When did Shivaji begin constructing his navy?"
+  ],
+  "Describe how Shivaji escaped from house arrest in Agra and identify the role played by Ram Singh in this event.": [
+    "Shivaji escape from house arrest in Agra details",
+    "Ram Singh role in Shivaji's escape from house arrest in Agra"
+  ],
+  "What religious ritual was performed at Shivaji’s coronation, and how did Yashwantrao Holkar’s diplomatic moves after the Battle of Poona influence the Maratha Confederacy’s relationship with the British?": [
+    "religious ritual performed at Shivaji's coronation",
+    "Yashwantrao Holkar diplomatic moves after Battle of Poona influence on Maratha Confederacy relationship with British"
+  ],
+  "What syntax allows a string containing a single quote to be written without escaping, and how can the zip() function be used to transpose a matrix represented as a list of lists?": [
+    "In Python, what syntax allows a string containing a single quote to be written without escaping the quote?",
+    "How can the zip() function be used to transpose a matrix represented as a list of lists in Python?"
+  ],
+  "What were the dates of Shivaji’s coronation and the capital of the Maratha Empire during his reign, and how do these reflect his establishment of a sovereign state?": [
+    "When was Shivaji Maharaj coronated as the ruler of the Maratha Empire?",
+    "What was the capital city of the Maratha Empire during Shivaji's reign?",
+    "How did Shivaji's coronation date and choice of capital demonstrate the establishment of a sovereign Maratha state?"
+  ],
+  "What were the main terms of the Treaty of Purandar that Shivaji agreed to, and how did these terms affect his relationship with the Mughal Empire?": [
+    "What were the main terms of the Treaty of Purandar that Shivaji agreed to?",
+    "How did the terms of the Treaty of Purandar affect Shivaji's relationship with the Mughal Empire?"
+  ],
+  "What resources can I use to learn more about Python?": [
+    "Python learning resources tutorials books courses online"
+  ],
+  "Tell me about the Maratha conflict with Tipu Sultan.": [
+    "What were the causes and key events of the conflict between the Maratha Empire and Tipu Sultan in the late 18th century?",
+    "What were the major battles and outcomes of the Maratha–Tipu Sultan conflicts, including territorial changes and treaties?",
+    "How did the Maratha conflict with Tipu Sultan impact the political dynamics of South India and the broader Indian subcontinent?"
+  ],
+  "tell me about the naming scheme for context length in LLMs": [
+    "naming conventions for context length in large language models"
+  ],
+  "explain llms": [
+    "What are large language models (LLMs) and how do they work?"
+  ],
+  "what about creating a tuple with a single element": [
+    "Python syntax for creating a tuple with a single element, including the required trailing comma"
+  ],
+  "What does AI do for fraud detection?": [
+    "How is artificial intelligence applied in fraud detection?"
+  ],
+  "tell me about slicing strings": [
+    "string slicing techniques and examples in programming languages"
+  ],
+  "tell me about list.append": [
+    "Python list.append method description, usage, parameters, return value, and examples"
+  ],
+  "how does Python handle out-of-range slicing": [
+    "Python behavior for slicing with out-of-range indices"
+  ],
+  "what about negative indices in Python strings": [
+    "Explain how negative indices work with Python strings, including examples of accessing characters and slicing."
+  ],
+  "what are the typical reasoning level tags for LLMs": [
+    "typical reasoning level tags used for large language models"
+  ],
+  "What is the boiling point of tungsten?": [
+    "boiling point of tungsten"
+  ],
+  "What was the original code name used for Python during its early development before it was officially named Python?": [
+    "original code name used for Python during its early development before it was officially named Python"
+  ],
+  "Who won the 2022 FIFA World Cup final?": [
+    "2022 FIFA World Cup final winner"
+  ],
+  "Which specific hardware architecture (e.g., GPU model) is most commonly used for training diffusion models at scale?": [
+    "Most commonly used GPU model for large-scale diffusion model training"
+  ],
+  "How does a diesel engine ignite its fuel?": [
+    "diesel engine fuel ignition mechanism"
+  ],
+  "How do I renew an Indian passport?": [
+    "steps and required documents for renewing an Indian passport"
+  ],
+  "Which hardware accelerator is most commonly used to run Kimi Delta Attention layers efficiently?": [
+    "most commonly used hardware accelerator for efficiently running Kimi Delta Attention layers"
+  ],
+  "How does a vaccine produce immunity?": [
+    "mechanism of vaccine-induced immunity"
+  ],
+  "What is the typical training dataset size in tokens for a 117M parameter GPT-2 model?": [
+    "typical training dataset size in tokens for a 117M parameter GPT-2 model"
+  ],
+  "What is the time complexity of list comprehensions compared to equivalent for-loop constructions in Python?": [
+    "What is the time complexity of Python list comprehensions?",
+    "What is the time complexity of equivalent for-loop constructions in Python?",
+    "How does the time complexity of Python list comprehensions compare to that of equivalent for-loops?"
+  ],
+  "What are the symptoms of vitamin D deficiency?": [
+    "symptoms of vitamin D deficiency"
+  ],
+  "What is the offside rule in football?": [
+    "What is the offside rule in football?"
+  ],
+  "What is the typical latency in milliseconds for a transformer-based language model to generate a single token during inference?": [
+    "typical inference latency in milliseconds per token for transformer-based language models"
+  ],
+  "What happens at the end of Hamlet?": [
+    "What are the events that occur at the conclusion of Shakespeare's play Hamlet?"
+  ],
+  "How do I make a sourdough starter?": [
+    "step-by-step instructions for creating a sourdough starter"
+  ]
+}
