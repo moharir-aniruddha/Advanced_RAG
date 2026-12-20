@@ -19,4 +19,12 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check --isolated --select E4,E7,E9,F .
-      - run: python -m pytest -q
+      - name: Run tests
+        # On failure, repeat the end of the output as an annotation, so the
+        # cause shows on the run's summary page without opening the logs.
+        run: |
+          set -o pipefail
+          python -m pytest -q 2>&1 | tee pytest.log || {
+            echo "::error title=pytest::$(tail -c 3500 pytest.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
