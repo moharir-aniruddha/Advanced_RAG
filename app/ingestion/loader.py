@@ -1,4 +1,6 @@
+import lxml.html
 import requests
+import trafilatura
 from bs4 import BeautifulSoup
 from langchain_core.documents import Document
 from typing import List, Optional, Tuple
@@ -6,9 +8,17 @@ from urllib.parse import urljoin
 
 from app.config import MAX_PAGE_BYTES
 from app.ingestion.url_validator import validate_url
+from app.observability.logger import logger
 
 MAX_REDIRECTS = 3
 REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
+
+# Sections of links and citations that close an article. They add retrieval
+# noise and contain none of its content. Dropped only when they come last.
+TRAILING_SECTIONS = {
+    "bibliography", "citations", "external links", "further reading",
+    "notes", "references", "see also", "sources", "works cited",
+}
 
 HEADERS = {
     "User-Agent": (
@@ -71,6 +81,87 @@ class WebDocumentLoader:
         return b"".join(chunks)
 
     @staticmethod
+    def _strip_reference_sections(tree):
+        """Removes citation lists, and the run of TRAILING_SECTIONS at the end
+        of the page, from a parsed HTML tree (in place)."""
+        for element in tree.xpath(
+            "//ol[contains(concat(' ', normalize-space(@class), ' '), ' references ')]"
+            " | //div[contains(concat(' ', normalize-space(@class), ' '), ' reflist ')]"
+        ):
+            element.drop_tree()
+
+        headings = tree.xpath("//h2[not(ancestor::nav or ancestor::header or ancestor::footer or ancestor::aside)]")
+        for heading in reversed(headings):
+            title = " ".join(heading.text_content().split()).lower().removesuffix("[edit]").strip()
+            if title not in TRAILING_SECTIONS:
+                break
+
+            # MediaWiki wraps each heading in a <div class="mw-heading">.
+            start = heading
+            if "mw-heading" in (heading.getparent().get("class") or ""):
+                start = heading.getparent()
+            for element in [*start.itersiblings(), start]:
+                element.getparent().remove(element)
+
+    @staticmethod
+    def _strip_citation_markers(tree):
+        """Removes inline markers such as [5], [citation needed] or the [edit]
+        links beside headings (in place).
+        Left in, they look like the app's own [n] citations. Done on the HTML,
+        not the text, so brackets in code like squares[0] are never touched."""
+        has_class = "contains(concat(' ', normalize-space(@class), ' '), ' {} ')".format
+        markers = " | ".join(
+            f"//{tag}[{has_class(name)}]"
+            for tag, name in (("sup", "reference"), ("sup", "noprint"), ("sup", "mw-ref"), ("span", "mw-ref"), ("span", "mw-editsection"))
+        )
+        for element in tree.xpath(markers):
+            element.drop_tree()  # keeps the text that follows the element
+
+    @staticmethod
+    def _flatten_lists_in_cells(tree):
+        """Turns a list inside a table cell into "a; b" text (in place).
+        trafilatura otherwise loses such cells, e.g. rows of an infobox."""
+        for cell in tree.xpath("//td[.//ul or .//ol][not(.//table)] | //th[.//ul or .//ol][not(.//table)]"):
+            for hidden in cell.xpath(".//style | .//script"):
+                hidden.drop_tree()
+            for item in cell.xpath(".//li[following-sibling::li]"):
+                item.tail = "; " + (item.tail or "")
+            text = " ".join(cell.text_content().split())
+            for child in list(cell):
+                cell.remove(child)
+            cell.text = text
+
+    @staticmethod
+    def extract_text(raw_bytes: bytes) -> str:
+        """Main content of an HTML page, without menus, headers, footers or
+        closing reference sections. Takes raw bytes so the encoding is detected from the page itself.
+
+        If no main content is found, falls back to all visible text minus the
+        obvious page chrome, so an unusual layout is not silently dropped."""
+        tree = trafilatura.load_html(raw_bytes)
+        if tree is None:
+            return ""
+        WebDocumentLoader._strip_reference_sections(tree)
+        WebDocumentLoader._strip_citation_markers(tree)
+        WebDocumentLoader._flatten_lists_in_cells(tree)
+        cleaned = lxml.html.tostring(tree, encoding="utf-8")
+
+        text = trafilatura.extract(
+            tree,
+            include_comments=False,
+            include_tables=True,
+            favor_recall=True,
+        )
+        if text and text.strip():
+            return text.strip()
+
+        logger.warning("Loader: no main content found, falling back to full page text.")
+        soup = BeautifulSoup(cleaned, "html.parser")
+        for tag in soup(["script", "style", "nav", "header", "footer", "aside"]):
+            tag.extract()
+        return soup.get_text(separator=" ", strip=True)
+
+    @staticmethod
     def load_url(url: str) -> Tuple[List[Document], Optional[str]]:
         """Returns (documents, failure_reason). failure_reason is None on success,
         otherwise a human-readable string explaining why the URL was skipped."""
@@ -78,14 +169,7 @@ class WebDocumentLoader:
             response = WebDocumentLoader._fetch(url)
             raw_bytes = WebDocumentLoader._read_capped(response)
 
-            # Pass raw bytes so BeautifulSoup/UnicodeDammit handles encoding
-            # detection instead of guessing from headers.
-            soup = BeautifulSoup(raw_bytes, "html.parser")
-
-            for tag in soup(["script", "style"]):
-                tag.extract()
-
-            text = soup.get_text(separator=" ", strip=True)
+            text = WebDocumentLoader.extract_text(raw_bytes)
             if not text:
                 return [], f"No extractable text content found at '{url}'"
 
