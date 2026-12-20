@@ -1,6 +1,9 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.config import CHUNK_SIZE, CHUNK_OVERLAP
 
+# The eval harness turns this off to measure what the header is worth.
+CONTEXT_HEADER_ENABLED = True
+
 class DocumentChunker:
 
 
@@ -19,9 +22,10 @@ class DocumentChunker:
     # a "He/His ..." paragraph deep in a biography never says the subject's
     # name). This is embedded and reranked along with the chunk -- not just
     # shown later -- since that's the stage where the context was lost.
-    for chunk in chunks:
-        source = chunk.metadata.get("source", "Unknown")
-        chunk.page_content = f"Document: {source}\n\n{chunk.page_content}"
+    if CONTEXT_HEADER_ENABLED:
+        for chunk in chunks:
+            source = chunk.metadata.get("source", "Unknown")
+            chunk.page_content = f"Document: {source}\n\n{chunk.page_content}"
 
     return chunks
 
