@@ -5,12 +5,11 @@ import uuid
 from app.retrieval.hybrid_retriever import HybridRetriever
 from app.reranking.reranker import Reranker
 from app.query_transform.query_rewriter import QueryRewriter
-from app.memory.conversation_memory import ConversationMemory
 from app.agents.retrieval_agent import RetrievalAgent
 from app.observability.logger import logger
-from app.observability.evaluator import RetrievalEvaluator
 
-CITATION_PATTERN = re.compile(r"\[(\d+)\]")
+# Accepts [1] and the fullwidth 【1】 form; mismatched pairs do not count.
+CITATION_PATTERN = re.compile(r"\[(\d+)\]|【(\d+)】")
 
 EMPTY_KB_ANSWER = "The knowledge base is empty. Please ingest some URLs first."
 LOW_CONFIDENCE_ANSWER = "I couldn't find relevant information in the ingested documents for that question."
@@ -126,7 +125,7 @@ class ResponseGenerator:
     @staticmethod
     def _extract_cited_sources(answer, chunk_sources):
         """Unique source URLs for the chunks the answer actually cites, found
-        via [n]-style citation markers. No valid citations (or an "I don't
+        via [n] or 【n】 citation markers. No valid citations (or an "I don't
         know" answer) means no sources."""
         if answer.strip().lower().startswith("i don't know"):
             return []
@@ -137,8 +136,8 @@ class ResponseGenerator:
 
         sources = []
         seen = set()
-        for idx_str in cited_indexes:
-            idx = int(idx_str)
+        for ascii_idx, fullwidth_idx in cited_indexes:
+            idx = int(ascii_idx or fullwidth_idx)
             if 1 <= idx <= len(chunk_sources):
                 source = chunk_sources[idx - 1]
                 if source not in seen:
