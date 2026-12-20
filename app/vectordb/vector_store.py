@@ -19,6 +19,7 @@ from app.observability.logger import logger
 SPARSE_MODEL_NAME = "Qdrant/bm25"
 UPSERT_BATCH_SIZE = 64
 SCROLL_BATCH_SIZE = 256
+SEARCH_MODES = ("hybrid", "dense", "bm25")
 
 
 class VectorStoreManager:
@@ -164,23 +165,39 @@ class VectorStoreManager:
         cls.ensure_collection()
 
     @classmethod
-    def search(cls, query, limit=None) -> List[Document]:
+    def search(cls, query, limit=None, mode="hybrid") -> List[Document]:
+        """mode="hybrid" (dense + BM25 fused with RRF) is what the app uses;
+        "dense" and "bm25" run one side alone, for evaluation."""
+        if mode not in SEARCH_MODES:
+            raise ValueError(f"Unknown search mode '{mode}', expected one of {SEARCH_MODES}")
+
         client = cls.client()
         if not client.collection_exists(QDRANT_COLLECTION):
             return []
 
-        dense_vec = cls._dense().embed_query(query)
-        sparse_vec = cls._to_sparse_vector(next(cls._sparse().query_embed(query)))
+        if mode != "bm25":
+            dense_vec = cls._dense().embed_query(query)
+        if mode != "dense":
+            sparse_vec = cls._to_sparse_vector(next(cls._sparse().query_embed(query)))
+
+        if mode == "hybrid":
+            request = {
+                "prefetch": [
+                    models.Prefetch(query=dense_vec, using="dense", limit=VECTOR_TOP_K),
+                    models.Prefetch(query=sparse_vec, using="bm25", limit=BM25_TOP_K),
+                ],
+                "query": models.FusionQuery(fusion=models.Fusion.RRF),
+            }
+        elif mode == "dense":
+            request = {"query": dense_vec, "using": "dense"}
+        else:
+            request = {"query": sparse_vec, "using": "bm25"}
 
         results = client.query_points(
             collection_name=QDRANT_COLLECTION,
-            prefetch=[
-                models.Prefetch(query=dense_vec, using="dense", limit=VECTOR_TOP_K),
-                models.Prefetch(query=sparse_vec, using="bm25", limit=BM25_TOP_K),
-            ],
-            query=models.FusionQuery(fusion=models.Fusion.RRF),
             limit=limit or FUSION_TOP_K,
             with_payload=True,
+            **request,
         )
 
         documents = []
