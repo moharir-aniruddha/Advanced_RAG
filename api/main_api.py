@@ -1,14 +1,16 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from typing import List
 import uvicorn
 
-from app.main import ingest_urls, chat as rag_chat, clear_data
-from app.config import MAX_URLS_PER_REQUEST
+from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, clear_data
+from app.config import MAX_URLS_PER_REQUEST, MAX_UPLOAD_BYTES
 from app.vectordb.vector_store import VectorStoreManager
 from app.observability.logger import logger
 
 app = FastAPI(title="Advanced RAG Chatbot API")
+
+UPLOAD_READ_CHUNK_BYTES = 64 * 1024
 
 
 # Data models for requests
@@ -47,6 +49,54 @@ def handle_ingestion(request: IngestRequest):
         )
 
     return result
+
+
+@app.post("/upload")
+def handle_upload(file: UploadFile = File(...)):
+    # Content-type and extension are client-controlled, so neither is checked
+    # here; the loader validates the PDF magic bytes.
+    try:
+        chunks = []
+        total = 0
+        while True:
+            block = file.file.read(UPLOAD_READ_CHUNK_BYTES)
+            if not block:
+                break
+            total += len(block)
+            if total > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+                )
+            chunks.append(block)
+        file_bytes = b"".join(chunks)
+    finally:
+        file.file.close()
+
+    try:
+        result = ingest_pdf(file_bytes, file.filename or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error during PDF upload")
+        raise HTTPException(status_code=500, detail="Upload failed due to an internal error.")
+
+    if not result["ingested"]:
+        raise HTTPException(status_code=422, detail=result["failed"][0]["reason"])
+
+    return result
+
+
+@app.delete("/documents")
+def handle_delete_document(source: str = Query(..., min_length=1)):
+    try:
+        delete_document(source)
+        return {"message": f"Deleted '{source}'.", "source": source}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Unexpected error deleting document")
+        raise HTTPException(status_code=500, detail="Delete failed due to an internal error.")
 
 
 @app.post("/chat")
@@ -92,9 +142,11 @@ def health():
 @app.get("/stats")
 def stats():
     try:
+        documents = VectorStoreManager.list_documents()
         return {
             "chunks": VectorStoreManager.count(),
-            "sources": VectorStoreManager.list_sources(),
+            "sources": [d["source"] for d in documents],
+            "documents": documents,
         }
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

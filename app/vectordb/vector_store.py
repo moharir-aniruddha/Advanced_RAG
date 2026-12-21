@@ -242,3 +242,31 @@ class VectorStoreManager:
                 break
 
         return sorted(sources)
+
+    @classmethod
+    def list_documents(cls) -> List[dict]:
+        """Every stored source with its source_type, sorted by source. Chunks
+        without a source_type (URLs) are reported as "url"."""
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return []
+
+        documents = {}
+        offset = None
+        while True:
+            points, offset = client.scroll(
+                collection_name=QDRANT_COLLECTION,
+                with_payload=["source", "source_type"],
+                with_vectors=False,
+                limit=SCROLL_BATCH_SIZE,
+                offset=offset,
+            )
+            for point in points:
+                payload = point.payload or {}
+                source = payload.get("source")
+                if source:
+                    documents[source] = payload.get("source_type") or "url"
+            if offset is None:
+                break
+
+        return [{"source": s, "source_type": documents[s]} for s in sorted(documents)]
