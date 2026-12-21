@@ -59,6 +59,65 @@ with st.sidebar:
 
     st.divider()
 
+    # PDF upload
+    st.header("PDF Upload")
+    uploaded_pdf = st.file_uploader("Upload a PDF", type=["pdf"])
+
+    if st.button("📄 Upload", use_container_width=True, disabled=uploaded_pdf is None):
+        with st.spinner("Processing PDF..."):
+            try:
+                resp = requests.post(
+                    f"{BACKEND_URL}/upload",
+                    files={"file": (uploaded_pdf.name, uploaded_pdf.getvalue(), "application/pdf")},
+                    timeout=120
+                )
+                if resp.status_code == 200:
+                    st.success(f"{resp.json().get('chunks', 0)} chunks stored")
+                else:
+                    detail = resp.json().get("detail", "Upload failed.")
+                    if isinstance(detail, dict):
+                        detail = detail.get("message", "Upload failed.")
+                    st.error(f"Upload failed: {detail}")
+            except requests.exceptions.Timeout:
+                st.error("Upload timed out.")
+            except Exception as e:
+                st.error(f"Connection Error: {e}")
+
+    # Ingested documents, each with a delete button
+    st.subheader("Ingested documents")
+    try:
+        stats = requests.get(f"{BACKEND_URL}/stats", timeout=10).json()
+        documents = stats.get("documents") or [
+            {"source": s, "source_type": None} for s in stats.get("sources", [])
+        ]
+    except Exception:
+        documents = None
+        st.caption("Could not load the document list.")
+
+    if documents == []:
+        st.caption("No documents ingested yet.")
+    documents = documents or []
+
+    for i, doc in enumerate(documents):
+        name_col, delete_col = st.columns([5, 1])
+        icon = "📄" if doc.get("source_type") == "pdf" else "🌐"
+        name_col.caption(f"{icon} {doc['source']}")
+        if delete_col.button("✕", key=f"delete_doc_{i}", help=f"Delete {doc['source']}"):
+            try:
+                resp = requests.delete(
+                    f"{BACKEND_URL}/documents",
+                    params={"source": doc["source"]},
+                    timeout=30
+                )
+                if resp.status_code == 200:
+                    st.rerun()
+                else:
+                    st.error("Failed to delete the document.")
+            except Exception as e:
+                st.error(f"Error connecting to backend: {e}")
+
+    st.divider()
+
     # 2. System Management (The Clear Feature)
     st.header("System Management")
     if st.button("🗑️ Wipe Knowledge Base", help="Deletes all ingested data and chat history", use_container_width=True):
@@ -109,16 +168,28 @@ if prompt := st.chat_input("Ask me anything about the ingested docs..."):
                     data = response.json()
                     answer = data.get("answer", "No answer received.")
                     sources = data.get("sources", [])
+                    citations = data.get("citations", [])
                     timings = data.get("timings")
 
                     # Display Answer
                     st.markdown(answer)
 
                     # Display Sources if they exist
-                    if sources:
+                    if citations or sources:
                         with st.expander("View Sources"):
-                            for s in sources:
-                                st.write(f"- {s}")
+                            if citations:
+                                shown = []
+                                for c in citations:
+                                    label = c.get("source", "Unknown")
+                                    if c.get("page") is not None:
+                                        label += f" (page {c['page']})"
+                                    if label not in shown:
+                                        shown.append(label)
+                                for label in shown:
+                                    st.write(f"- {label}")
+                            else:
+                                for s in sources:
+                                    st.write(f"- {s}")
 
                     # Display timing breakdown if present
                     if timings:
