@@ -1,5 +1,7 @@
 from app.ingestion.loader import WebDocumentLoader
 from app.ingestion.chunker import DocumentChunker
+from app.ingestion.pdf_loader import PDFDocumentLoader
+from app.observability.logger import logger
 from app.vectordb.vector_store import VectorStoreManager
 from app.generation.generator import ResponseGenerator
 from app.memory.conversation_memory import ConversationMemory
@@ -55,6 +57,53 @@ def ingest_urls(urls: list):
         "failed": failed,
         "chunks": chunk_count,
     }
+
+
+def ingest_pdf(file_bytes: bytes, filename: str):
+    """
+    Loads, chunks, and stores one uploaded PDF in Qdrant.
+
+    Re-uploading the same filename replaces its old chunks (upsert_chunks
+    deletes by source first). If the content differs from what was stored,
+    that is logged.
+
+    Returns a dict: {"ingested": [sources], "failed": [{"source", "reason"}], "chunks": n}
+    """
+    try:
+        docs = PDFDocumentLoader.load_pdf(file_bytes, filename)
+    except ValueError as e:
+        return {
+            "ingested": [],
+            "failed": [{
+                "source": PDFDocumentLoader.sanitize_filename(filename),
+                "reason": str(e),
+            }],
+            "chunks": 0,
+        }
+
+    source = docs[0].metadata["source"]
+    new_doc_id = docs[0].metadata["doc_id"]
+
+    old_doc_id = VectorStoreManager.get_source_doc_id(source)
+    if old_doc_id and old_doc_id != new_doc_id:
+        logger.info(
+            f"ingest_pdf: '{source}' re-uploaded with different content "
+            f"(doc_id {old_doc_id[:12]} -> {new_doc_id[:12]}); replacing its old chunks."
+        )
+
+    chunks = DocumentChunker.split_documents(docs)
+    chunk_count = VectorStoreManager.upsert_chunks(chunks) if chunks else 0
+
+    return {
+        "ingested": [source],
+        "failed": [],
+        "chunks": chunk_count,
+    }
+
+
+def delete_document(source: str):
+    """Removes every stored chunk of the given source (a URL or a PDF filename)."""
+    VectorStoreManager.delete_source(source)
 
 
 def chat(query, session_id="default_session"):

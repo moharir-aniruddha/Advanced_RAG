@@ -157,6 +157,26 @@ class VectorStoreManager:
         )
 
     @classmethod
+    def get_source_doc_id(cls, source):
+        """doc_id stored for a source's chunks, or None if the source is not
+        stored (or its chunks carry no doc_id, e.g. URLs)."""
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return None
+        points, _ = client.scroll(
+            collection_name=QDRANT_COLLECTION,
+            scroll_filter=models.Filter(
+                must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]
+            ),
+            with_payload=["doc_id"],
+            with_vectors=False,
+            limit=1,
+        )
+        if not points:
+            return None
+        return (points[0].payload or {}).get("doc_id")
+
+    @classmethod
     def clear_database(cls):
         client = cls.client()
         if client.collection_exists(QDRANT_COLLECTION):
