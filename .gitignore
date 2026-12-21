@@ -8,3 +8,7 @@ logs/
 __pycache__/
 *.pyc
 vectorstore/
+# Eval caches: page snapshots, LLM responses, quota ledger
+eval/cache/
+# Per-question sweep output; rerunning scripts.eval_retrieval recreates it
+eval/results/retrieval.json
