@@ -60,10 +60,14 @@ class ResponseGenerator:
         # Numbered chunks so the LLM can cite them back as [1], [2], ...
         context_parts = []
         chunk_sources = []
+        chunk_pages = []
         for i, (doc, _score) in enumerate(scored_docs, start=1):
             source = doc.metadata.get("source", "Unknown")
+            page = self._pdf_page(doc.metadata)
             chunk_sources.append(source)
-            context_parts.append(f"[{i}] SOURCE: {source}\nCONTENT: {doc.page_content}")
+            chunk_pages.append(page)
+            label = f"{source} (page {page})" if page is not None else source
+            context_parts.append(f"[{i}] SOURCE: {label}\nCONTENT: {doc.page_content}")
 
         context = "<context>\n" + "\n\n".join(context_parts) + "\n</context>"
 
@@ -97,6 +101,7 @@ class ResponseGenerator:
         self.memory.add_message(session_id, "Assistant", final_answer)
 
         sources = self._extract_cited_sources(final_answer, chunk_sources)
+        citations = self._extract_citations(final_answer, chunk_sources, chunk_pages)
 
         timings["total_ms"] = round((time.perf_counter() - total_start) * 1000, 2)
 
@@ -105,6 +110,7 @@ class ResponseGenerator:
         return {
             "answer": final_answer,
             "sources": sources,
+            "citations": citations,
             "timings": timings,
         }
 
@@ -120,8 +126,37 @@ class ResponseGenerator:
         return {
             "answer": answer,
             "sources": [],
+            "citations": [],
             "timings": timings,
         }
+
+    @staticmethod
+    def _pdf_page(metadata):
+        """Page number for PDF chunks, None for everything else (URLs)."""
+        if metadata.get("source_type") == "pdf":
+            return metadata.get("page")
+        return None
+
+    @staticmethod
+    def _extract_citations(answer, chunk_sources, chunk_pages):
+        """One {"n", "source", "page"} entry per chunk the answer cites, in
+        order of first citation. page is None for non-PDF chunks."""
+        if answer.strip().lower().startswith("i don't know"):
+            return []
+
+        citations = []
+        seen = set()
+        for idx_str in CITATION_PATTERN.findall(answer):
+            idx = int(idx_str)
+            if 1 <= idx <= len(chunk_sources) and idx not in seen:
+                seen.add(idx)
+                citations.append({
+                    "n": idx,
+                    "source": chunk_sources[idx - 1],
+                    "page": chunk_pages[idx - 1],
+                })
+
+        return citations
 
     @staticmethod
     def _extract_cited_sources(answer, chunk_sources):

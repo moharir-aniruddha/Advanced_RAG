@@ -21,6 +21,9 @@ class DocumentChunker:
     # shown later -- since that's the stage where the context was lost.
     for chunk in chunks:
         source = chunk.metadata.get("source", "Unknown")
+        page = chunk.metadata.get("page")
+        if chunk.metadata.get("source_type") == "pdf" and page is not None:
+            source = f"{source}, page {page}"
         chunk.page_content = f"Document: {source}\n\n{chunk.page_content}"
 
     return chunks
