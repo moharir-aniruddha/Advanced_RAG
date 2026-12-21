@@ -1,16 +1,94 @@
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from typing import List
+
+import uvicorn
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
-from typing import List
-import uvicorn
 
 from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, clear_data
-from app.config import MAX_URLS_PER_REQUEST, MAX_UPLOAD_BYTES
+from app.config import (
+    MAX_PENDING_UPLOADS,
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_JOBS_KEPT,
+    MAX_URLS_PER_REQUEST,
+    UPLOAD_JOB_TTL_SECONDS,
+)
+from app.ingestion.pdf_loader import PDFDocumentLoader
 from app.vectordb.vector_store import VectorStoreManager
 from app.observability.logger import logger
 
-app = FastAPI(title="Advanced RAG Chatbot API")
-
 UPLOAD_READ_CHUNK_BYTES = 64 * 1024
+
+# One worker: embedding is CPU-heavy, so uploads are processed one at a time,
+# in the order they arrive. Job records live in memory only; a restart loses
+# queued and running jobs.
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pdf-ingest")
+_jobs = {}
+_jobs_lock = threading.Lock()
+ACTIVE_STATUSES = ("queued", "running")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    yield
+    _executor.shutdown(wait=False, cancel_futures=True)
+
+
+app = FastAPI(title="Advanced RAG Chatbot API", lifespan=lifespan)
+
+
+def _prune_jobs():
+    """Drops finished jobs past their TTL, then the oldest finished ones if
+    too many are kept. Caller holds _jobs_lock."""
+    now = time.time()
+    finished = [
+        (job["finished_at"], job_id) for job_id, job in _jobs.items()
+        if job["status"] not in ACTIVE_STATUSES
+    ]
+    for finished_at, job_id in finished:
+        if now - finished_at > UPLOAD_JOB_TTL_SECONDS:
+            del _jobs[job_id]
+
+    finished = sorted(
+        (job["finished_at"], job_id) for job_id, job in _jobs.items()
+        if job["status"] not in ACTIVE_STATUSES
+    )
+    while len(_jobs) > MAX_UPLOAD_JOBS_KEPT and finished:
+        del _jobs[finished.pop(0)[1]]
+
+
+def _finish_job(job_id, status, result=None, error=None):
+    with _jobs_lock:
+        job = _jobs[job_id]
+        job.update(status=status, result=result, error=error, finished_at=time.time())
+
+
+def _run_ingest_job(job_id):
+    with _jobs_lock:
+        job = _jobs[job_id]
+        # Release the file bytes as soon as the worker owns them.
+        file_bytes = job.pop("file_bytes")
+        job["status"] = "running"
+        filename = job["filename"]
+
+    try:
+        result = ingest_pdf(file_bytes, filename)
+    except ValueError as e:
+        _finish_job(job_id, "failed", error=str(e))
+        return
+    except Exception:
+        logger.exception("Unexpected error during background PDF ingestion")
+        _finish_job(job_id, "failed", error="Upload failed due to an internal error.")
+        return
+
+    if not result["ingested"]:
+        _finish_job(job_id, "failed", error=result["failed"][0]["reason"])
+    else:
+        _finish_job(job_id, "done", result=result)
 
 
 # Data models for requests
@@ -51,7 +129,7 @@ def handle_ingestion(request: IngestRequest):
     return result
 
 
-@app.post("/upload")
+@app.post("/upload", status_code=202)
 def handle_upload(file: UploadFile = File(...)):
     # Content-type and extension are client-controlled, so neither is checked
     # here; the loader validates the PDF magic bytes.
@@ -73,18 +151,61 @@ def handle_upload(file: UploadFile = File(...)):
     finally:
         file.file.close()
 
+    # Cheap checks up front so a bad file is rejected immediately; the slow
+    # part (text extraction, embedding, storing) runs in the background.
     try:
-        result = ingest_pdf(file_bytes, file.filename or "")
+        PDFDocumentLoader.validate(file_bytes)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception:
-        logger.exception("Unexpected error during PDF upload")
-        raise HTTPException(status_code=500, detail="Upload failed due to an internal error.")
+        raise HTTPException(status_code=422, detail=str(e))
 
-    if not result["ingested"]:
-        raise HTTPException(status_code=422, detail=result["failed"][0]["reason"])
+    filename = PDFDocumentLoader.sanitize_filename(file.filename or "")
+    job_id = uuid.uuid4().hex
 
-    return result
+    with _jobs_lock:
+        _prune_jobs()
+        active = [j for j in _jobs.values() if j["status"] in ACTIVE_STATUSES]
+        if any(j["filename"] == filename for j in active):
+            raise HTTPException(
+                status_code=409,
+                detail=f"'{filename}' is already being processed. Wait for it to finish.",
+            )
+        if len(active) >= MAX_PENDING_UPLOADS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many uploads are waiting. Try again once some have finished.",
+            )
+        _jobs[job_id] = {
+            "status": "queued",
+            "filename": filename,
+            "file_bytes": file_bytes,
+            "result": None,
+            "error": None,
+            "created_at": time.time(),
+            "finished_at": None,
+        }
+
+    try:
+        _executor.submit(_run_ingest_job, job_id)
+    except RuntimeError:
+        _finish_job(job_id, "failed", error="The server is shutting down.")
+        raise HTTPException(status_code=503, detail="The server is shutting down.")
+
+    return {"job_id": job_id, "status": "queued", "filename": filename}
+
+
+@app.get("/upload/{job_id}")
+def handle_upload_status(job_id: str):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Unknown or expired upload job.")
+        return {
+            "job_id": job_id,
+            "status": job["status"],
+            "filename": job["filename"],
+            "result": job["result"],
+            "error": job["error"],
+        }
 
 
 @app.delete("/documents")

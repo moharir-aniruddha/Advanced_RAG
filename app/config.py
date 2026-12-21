@@ -35,3 +35,9 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 600
+
+# Background PDF ingestion: how many uploads may be queued or running at once,
+# and how long finished job records are kept for status polling.
+MAX_PENDING_UPLOADS = 5
+UPLOAD_JOB_TTL_SECONDS = 3600
+MAX_UPLOAD_JOBS_KEPT = 200

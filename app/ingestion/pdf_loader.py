@@ -47,6 +47,20 @@ class PDFDocumentLoader:
         return name
 
     @staticmethod
+    def _check_size(file_bytes: bytes) -> None:
+        if len(file_bytes) > MAX_UPLOAD_BYTES:
+            raise ValueError(
+                f"This file is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit."
+            )
+
+    @staticmethod
+    def validate(file_bytes: bytes) -> None:
+        """Cheap upfront checks (size, PDF header, encryption, page count)
+        without extracting any text. Raises the same ValueErrors as load_pdf."""
+        PDFDocumentLoader._check_size(file_bytes)
+        PDFDocumentLoader._open(file_bytes)
+
+    @staticmethod
     def _open(file_bytes: bytes) -> PdfReader:
         """Validates the upload and returns a readable (decrypted) reader.
         Works entirely in memory; nothing is written to disk."""
@@ -136,10 +150,7 @@ class PDFDocumentLoader:
     def load_pdf(file_bytes: bytes, filename: str) -> list[Document]:
         """Returns one Document per non-empty page. Raises ValueError with a
         user-readable message when the file is rejected."""
-        if len(file_bytes) > MAX_UPLOAD_BYTES:
-            raise ValueError(
-                f"This file is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit."
-            )
+        PDFDocumentLoader._check_size(file_bytes)
 
         reader = PDFDocumentLoader._open(file_bytes)
 

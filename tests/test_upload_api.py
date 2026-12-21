@@ -1,16 +1,28 @@
 import importlib
 import sys
+import threading
+import time
 import types
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from fpdf import FPDF
 
 STUBBED = {
     "app.llm.llm_provider": "get_llm",
     "app.generation.generator": "ResponseGenerator",
     "app.memory.conversation_memory": "ConversationMemory",
 }
+
+
+def make_pdf(text="This sentence is the body text of the page."):
+    pdf = FPDF()
+    pdf.set_font("helvetica", size=11)
+    pdf.add_page()
+    if text:
+        pdf.cell(0, 8, text)
+    return bytes(pdf.output())
 
 
 @pytest.fixture
@@ -27,6 +39,7 @@ def api(monkeypatch):
     module = importlib.import_module("api.main_api")
     yield module
 
+    module._executor.shutdown(wait=True, cancel_futures=True)
     for name in ("app.main", "api.main_api"):
         sys.modules.pop(name, None)
 
@@ -36,11 +49,35 @@ def client(api):
     return TestClient(api.app, raise_server_exceptions=False)
 
 
-def upload(client, data=b"%PDF-1.4 fake", name="policy.pdf", content_type="application/pdf"):
+def upload(client, data=None, name="policy.pdf", content_type="application/pdf"):
+    data = make_pdf() if data is None else data
     return client.post("/upload", files={"file": (name, data, content_type)})
 
 
-def test_upload_success_returns_ingest_result(api, client, monkeypatch):
+def wait_for(client, job_id, timeout=5.0):
+    """Polls the status endpoint until the job leaves queued/running."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        body = client.get(f"/upload/{job_id}").json()
+        if body["status"] not in ("queued", "running"):
+            return body
+        time.sleep(0.02)
+    raise AssertionError("job did not finish in time")
+
+
+def ok_ingest(file_bytes, filename):
+    return {"ingested": [filename], "failed": [], "chunks": 4}
+
+
+def blocking_ingest(release):
+    """An ingest_pdf stand-in that holds the worker until `release` is set."""
+    def fake(file_bytes, filename):
+        release.wait(timeout=10)
+        return {"ingested": [filename], "failed": [], "chunks": 1}
+    return fake
+
+
+def test_upload_returns_202_then_job_completes(api, client, monkeypatch):
     seen = {}
 
     def fake_ingest_pdf(file_bytes, filename):
@@ -48,76 +85,202 @@ def test_upload_success_returns_ingest_result(api, client, monkeypatch):
         return {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
 
     monkeypatch.setattr(api, "ingest_pdf", fake_ingest_pdf)
+    data = make_pdf()
 
-    response = upload(client, b"%PDF-1.4 hello")
+    response = upload(client, data)
 
-    assert response.status_code == 200
-    assert response.json() == {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
-    assert seen["args"] == (b"%PDF-1.4 hello", "policy.pdf")
+    assert response.status_code == 202
+    body = response.json()
+    assert body["status"] == "queued" and body["filename"] == "policy.pdf"
+
+    final = wait_for(client, body["job_id"])
+    assert final["status"] == "done"
+    assert final["result"] == {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
+    assert seen["args"] == (data, "policy.pdf")
 
 
-def test_upload_over_limit_is_413_and_never_ingested(api, client, monkeypatch):
+def test_file_bytes_are_released_once_the_job_starts(api, client, monkeypatch):
+    monkeypatch.setattr(api, "ingest_pdf", ok_ingest)
+
+    job_id = upload(client).json()["job_id"]
+    wait_for(client, job_id)
+
+    assert "file_bytes" not in api._jobs[job_id]
+
+
+def test_upload_over_limit_is_413_and_never_queued(api, client, monkeypatch):
     monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100_000)
     monkeypatch.setattr(api, "ingest_pdf", MagicMock())
 
     response = upload(client, b"%PDF-" + b"0" * 100_000)
 
     assert response.status_code == 413
-    api.ingest_pdf.assert_not_called()
+    assert api._jobs == {}
 
 
 def test_upload_exactly_at_limit_is_accepted(api, client, monkeypatch):
-    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100_000)
-    monkeypatch.setattr(
-        api, "ingest_pdf", lambda b, n: {"ingested": [n], "failed": [], "chunks": 1}
-    )
+    data = make_pdf()
+    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", len(data))
+    monkeypatch.setattr(api.PDFDocumentLoader, "validate", staticmethod(lambda b: None))
+    monkeypatch.setattr(api, "ingest_pdf", ok_ingest)
 
-    assert upload(client, b"%PDF-" + b"0" * (100_000 - 5)).status_code == 200
+    assert upload(client, data).status_code == 202
 
 
-def test_not_a_pdf_rejected_by_loader_despite_pdf_content_type_and_extension(api, client, monkeypatch):
-    # Real ingest_pdf: the loader rejects on magic bytes before anything is stored.
-    monkeypatch.setattr(api.VectorStoreManager, "upsert_chunks", MagicMock())
+def test_not_a_pdf_rejected_immediately_despite_pdf_content_type_and_extension(api, client, monkeypatch):
+    monkeypatch.setattr(api, "ingest_pdf", MagicMock())
 
     response = upload(client, b"<html>not a pdf</html>", name="fake.pdf", content_type="application/pdf")
 
     assert response.status_code == 422
     assert "not a PDF" in response.json()["detail"]
+    assert api._jobs == {}
+    api.ingest_pdf.assert_not_called()
+
+
+def test_a_real_pdf_with_wrong_name_and_type_is_accepted(api, client, monkeypatch):
+    monkeypatch.setattr(api, "ingest_pdf", ok_ingest)
+
+    response = upload(client, name="notes.txt", content_type="text/plain")
+
+    assert response.status_code == 202
+
+
+def test_pdf_without_text_fails_the_job_with_the_loader_message(api, client, monkeypatch):
+    # Real ingest_pdf: the blank PDF passes the upfront checks, then the loader
+    # finds no text. Nothing is stored.
+    monkeypatch.setattr(api.VectorStoreManager, "upsert_chunks", MagicMock())
+
+    job_id = upload(client, make_pdf(text="")).json()["job_id"]
+    final = wait_for(client, job_id)
+
+    assert final["status"] == "failed"
+    assert "no extractable text" in final["error"]
     api.VectorStoreManager.upsert_chunks.assert_not_called()
 
 
-def test_a_real_pdf_sent_with_wrong_name_and_type_is_not_rejected_for_them(api, client, monkeypatch):
-    monkeypatch.setattr(
-        api, "ingest_pdf", lambda b, n: {"ingested": [n], "failed": [], "chunks": 1}
-    )
-
-    response = upload(client, b"%PDF-1.4 x", name="notes.txt", content_type="text/plain")
-
-    assert response.status_code == 200
-
-
-def test_value_error_from_ingest_is_400_with_message(api, client, monkeypatch):
+def test_value_error_in_job_is_reported_with_message(api, client, monkeypatch):
     def boom(b, n):
         raise ValueError("QDRANT_URL and QDRANT_API_KEY are not set.")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
 
-    response = upload(client)
+    final = wait_for(client, upload(client).json()["job_id"])
 
-    assert response.status_code == 400
-    assert response.json()["detail"] == "QDRANT_URL and QDRANT_API_KEY are not set."
+    assert final["status"] == "failed"
+    assert final["error"] == "QDRANT_URL and QDRANT_API_KEY are not set."
 
 
-def test_unexpected_error_is_500_with_generic_message(api, client, monkeypatch):
+def test_unexpected_error_in_job_is_generic(api, client, monkeypatch):
     def boom(b, n):
         raise RuntimeError("secret internal detail")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
 
-    response = upload(client)
+    final = wait_for(client, upload(client).json()["job_id"])
 
-    assert response.status_code == 500
-    assert "secret internal detail" not in response.text
+    assert final["status"] == "failed"
+    assert "secret internal detail" not in str(final)
+
+
+def test_a_failed_job_does_not_block_the_next_one(api, client, monkeypatch):
+    calls = []
+
+    def flaky(b, n):
+        calls.append(n)
+        if n == "a.pdf":
+            raise RuntimeError("x")
+        return {"ingested": [n], "failed": [], "chunks": 1}
+
+    monkeypatch.setattr(api, "ingest_pdf", flaky)
+
+    first = upload(client, name="a.pdf").json()["job_id"]
+    second = upload(client, name="b.pdf").json()["job_id"]
+
+    assert wait_for(client, first)["status"] == "failed"
+    assert wait_for(client, second)["status"] == "done"
+    assert calls == ["a.pdf", "b.pdf"]
+
+
+def test_jobs_run_one_at_a_time_in_order(api, client, monkeypatch):
+    release = threading.Event()
+    order = []
+    running = []
+
+    def fake(b, n):
+        running.append(n)
+        assert len(running) == 1, "two jobs ran at once"
+        release.wait(timeout=10)
+        order.append(n)
+        running.remove(n)
+        return {"ingested": [n], "failed": [], "chunks": 1}
+
+    monkeypatch.setattr(api, "ingest_pdf", fake)
+
+    ids = [upload(client, name=f"{n}.pdf").json()["job_id"] for n in "abc"]
+    release.set()
+    for job_id in ids:
+        assert wait_for(client, job_id)["status"] == "done"
+
+    assert order == ["a.pdf", "b.pdf", "c.pdf"]
+
+
+def test_same_filename_in_flight_is_409_then_allowed_after_it_finishes(api, client, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(api, "ingest_pdf", blocking_ingest(release))
+
+    first = upload(client, name="policy.pdf")
+    duplicate = upload(client, name="../x/policy.pdf")
+
+    assert first.status_code == 202
+    assert duplicate.status_code == 409
+
+    release.set()
+    wait_for(client, first.json()["job_id"])
+    assert upload(client, name="policy.pdf").status_code == 202
+
+
+def test_queue_full_is_429(api, client, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(api, "MAX_PENDING_UPLOADS", 2)
+    monkeypatch.setattr(api, "ingest_pdf", blocking_ingest(release))
+
+    try:
+        assert upload(client, name="a.pdf").status_code == 202
+        assert upload(client, name="b.pdf").status_code == 202
+        assert upload(client, name="c.pdf").status_code == 429
+    finally:
+        release.set()
+
+
+def test_unknown_job_is_404(client):
+    assert client.get("/upload/does-not-exist").status_code == 404
+
+
+def test_finished_jobs_expire(api, client, monkeypatch):
+    monkeypatch.setattr(api, "ingest_pdf", ok_ingest)
+    old = upload(client, name="old.pdf").json()["job_id"]
+    wait_for(client, old)
+    api._jobs[old]["finished_at"] -= api.UPLOAD_JOB_TTL_SECONDS + 1
+
+    upload(client, name="new.pdf")
+
+    assert client.get(f"/upload/{old}").status_code == 404
+
+
+def test_old_finished_jobs_are_dropped_when_too_many_are_kept(api, client, monkeypatch):
+    monkeypatch.setattr(api, "MAX_UPLOAD_JOBS_KEPT", 2)
+    monkeypatch.setattr(api, "ingest_pdf", ok_ingest)
+
+    ids = []
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        job_id = upload(client, name=name).json()["job_id"]
+        wait_for(client, job_id)
+        ids.append(job_id)
+    upload(client, name="d.pdf")
+
+    assert client.get(f"/upload/{ids[0]}").status_code == 404
+    assert client.get(f"/upload/{ids[2]}").status_code == 200
 
 
 def test_upload_without_file_is_422(client):

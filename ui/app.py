@@ -14,6 +14,43 @@ if "session_id" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+
+@st.fragment(run_every=2)
+def upload_status():
+    """Polls the background upload job; reruns only this fragment until the
+    job finishes, then triggers a full rerun to refresh the document list."""
+    job = st.session_state.get("upload_job")
+    if not job:
+        return
+
+    try:
+        resp = requests.get(f"{BACKEND_URL}/upload/{job['id']}", timeout=10)
+    except Exception as e:
+        st.warning(f"Waiting for the backend... ({e})")
+        return
+
+    if resp.status_code == 404:
+        st.session_state.upload_notice = (
+            "error", f"Lost track of '{job['name']}' (the server may have restarted). Please upload it again."
+        )
+    else:
+        body = resp.json()
+        status = body.get("status")
+        if status in ("queued", "running"):
+            st.info(f"{job['name']}: {status}...")
+            return
+        if status == "done":
+            chunks = (body.get("result") or {}).get("chunks", 0)
+            st.session_state.upload_notice = ("success", f"{chunks} chunks stored ({job['name']})")
+        else:
+            st.session_state.upload_notice = (
+                "error", f"Upload failed: {body.get('error') or 'unknown error'}"
+            )
+
+    del st.session_state["upload_job"]
+    st.rerun()
+
+
 # --- SIDEBAR ---
 with st.sidebar:
     st.title("⚙️ Control Panel")
@@ -63,16 +100,19 @@ with st.sidebar:
     st.header("PDF Upload")
     uploaded_pdf = st.file_uploader("Upload a PDF", type=["pdf"])
 
-    if st.button("📄 Upload", use_container_width=True, disabled=uploaded_pdf is None):
-        with st.spinner("Processing PDF..."):
+    upload_busy = "upload_job" in st.session_state
+    if st.button("📄 Upload", use_container_width=True, disabled=uploaded_pdf is None or upload_busy):
+        with st.spinner("Uploading PDF..."):
             try:
                 resp = requests.post(
                     f"{BACKEND_URL}/upload",
                     files={"file": (uploaded_pdf.name, uploaded_pdf.getvalue(), "application/pdf")},
                     timeout=120
                 )
-                if resp.status_code == 200:
-                    st.success(f"{resp.json().get('chunks', 0)} chunks stored")
+                if resp.status_code in (200, 202):
+                    body = resp.json()
+                    st.session_state.upload_job = {"id": body["job_id"], "name": body.get("filename", uploaded_pdf.name)}
+                    st.rerun()
                 else:
                     detail = resp.json().get("detail", "Upload failed.")
                     if isinstance(detail, dict):
@@ -82,6 +122,13 @@ with st.sidebar:
                 st.error("Upload timed out.")
             except Exception as e:
                 st.error(f"Connection Error: {e}")
+
+    notice = st.session_state.pop("upload_notice", None)
+    if notice:
+        (st.success if notice[0] == "success" else st.error)(notice[1])
+
+    if "upload_job" in st.session_state:
+        upload_status()
 
     # Ingested documents, each with a delete button
     st.subheader("Ingested documents")
