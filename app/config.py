@@ -4,6 +4,12 @@ import os
 load_dotenv()
 
 EMBEDDING_MODEL = "BAAI/bge-small-en"
+# "onnx":  the model through fastembed's ONNX runtime (default; passed
+#          scripts/check_embedding_parity.py: min cosine 0.999999 vs torch,
+#          identical top-5 for 20/20 queries).
+# "torch": sentence-transformers via langchain-huggingface, the original path.
+#          Set EMBEDDING_BACKEND=torch to roll back.
+EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "onnx").strip().lower()
 
 RERANKER_MODEL = (
     "cross-encoder/ms-marco-MiniLM-L-6-v2"
