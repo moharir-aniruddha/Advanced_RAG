@@ -1,0 +1,11 @@
+{
+  "source": "ChristopherManning-IR-Book (1).pdf",
+  "pdf_sha256": "a7736d08a0f8485e12fa55e4623ca4fdf94c83b323dc09aebe6295ca1f39c9ce",
+  "text_hash": "bcb6ae1ea8e00743bc24d181204162549a96a91550d5cda0ae557b81d08304b1",
+  "loader_version": "1",
+  "pages": 552,
+  "printed_page_offset": 25,
+  "title": "Introduction to Information Retrieval (Manning, Raghavan, Schutze)",
+  "holdout_size": 16,
+  "holdout_seed": 20260101
+}
