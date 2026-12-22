@@ -14,3 +14,8 @@ eval/cache/
 eval/results/retrieval.json
 # Embedding cache (app/embeddings/cache.py)
 .cache/
+
+# Evaluation: raw per-question dumps (judge and answer text) are not committed; summaries are
+eval/results/pdf/*/raw/
+eval/results/pdf/smoke/
+eval/results/pdf/*/judge_samples.md

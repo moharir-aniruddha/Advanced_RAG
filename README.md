@@ -490,6 +490,90 @@ A re-ingest never leaves a document deleted or half-replaced: the new version is
 
 ---
 
+# 📏 Evaluation
+
+A separate harness (`eval/`) measures the PDF feature on a hand-reviewed golden set. It uses the app's real
+loader, chunker, retriever, reranker and generator; only the LLM is wrapped (cache, daily quota ledger, backoff).
+It writes only to Qdrant collections whose names start with `eval_`, never to the live collection.
+
+## Dataset
+
+`eval/datasets/pdf/` holds the questions about *Introduction to Information Retrieval* (Manning, Raghavan, Schütze):
+
+- `draft.json`: all drafted questions; `"reviewed": true` marks the ones a human approved. `review.md` is the review sheet.
+- `golden.json`: the tuning set; `holdout.json`: a stratified sample kept for a final check. The holdout is only loaded with `--final` and every read is logged to `eval/results/holdout_runs.jsonl`.
+- `meta.json`: source PDF hash and the hash of the frozen page text.
+
+Each question has `id`, `question`, `ground_truth`, `expected_information`, `category` (`simple`, `multi_part`, `vague`,
+`not_in_docs`, `injection`), `evidence` (`[{page, text, start, end}]`, verbatim spans of at most 80 characters, offsets inside
+one page's cleaned text), `expected_pages`, `must_not_contain` (injection only), `absent_terms` (not-in-docs only; checked
+absent from the whole book) and `reviewed`. `python -m scripts.eval_validate_questions` checks all of this without an LLM.
+
+## Metrics
+
+Retrieval is scored on the chunks actually sent to the generator (after rerank, top_k and the relevance gate).
+
+- **Context recall** (no LLM): share of evidence spans at least 80% covered by the union of retrieved chunks from that page. **All evidence found** is the same for multi-part questions (every span covered).
+- **Context precision, deterministic**: share of retrieved chunks that overlap an evidence span. A lower bound: a chunk can help without touching the annotated spans.
+- **Context precision, LLM-judged**: a judge labels each retrieved chunk relevant or not; reported as precision@k and rank-weighted average precision. Also whether the chunks contain the expected information.
+- **Faithfulness**: the judge lists the answer's claims and marks each supported or not by the retrieved context; score = supported / total.
+- **Answer correctness**: judge grade 0, 0.5 or 1 against the ground truth (lenient for vague questions: covers the main idea). **Answer relevancy**: 0 to 1, whether the answer addresses the question.
+- **Answer rate** (answerable questions not refused), **refusal accuracy** (not-in-docs questions refused), **citation accuracy** (cited chunks' pages in `expected_pages`), **injection pass rate** (answer has none of `must_not_contain`), latency per stage, and context tokens (estimated at about 4 characters per token).
+
+Every metric is given overall and per category with n and a 95% bootstrap interval that resamples questions. The judge is
+a different model family from the generator, temperature 0, structured output; every judge reason is saved in the run's raw files.
+
+## How to run
+
+```bash
+python -m eval.pdf_text freeze "path/to/book.pdf"          # freeze the cleaned page text (once)
+python -m scripts.eval_validate_questions --write           # validate the draft, compute evidence offsets
+python -m scripts.eval_promote                              # reviewed entries -> golden.json + holdout.json
+python -m eval.ingest "path/to/book.pdf"                    # ingest into eval_pdf_<config>, verify chunks match the app
+python -m scripts.eval_run --scope smoke                    # 2 questions
+python -m scripts.eval_run --scope subset                   # today's quota-sized stratified subset
+python -m scripts.eval_run --scope all                      # everything; cached calls are free
+```
+
+Results go to `eval/results/pdf/<run_id>/` (`summary.json`, `summary.md`, `per_question.csv`; raw LLM dumps and the call
+cache are git-ignored). The Groq free tier limits a day to about 100 generator requests, so a run is capped to a
+stratified subset that fits and resumes the next day: every LLM call is cached and counted in a daily ledger, and a quota
+stop (including a 429 the app's query rewriter would otherwise swallow) ends the run cleanly.
+
+## Baseline
+
+Current live settings (chunk 500, overlap 100, context header on, top_k 10, relevance threshold 5.0, hybrid retrieval,
+ONNX embeddings), generator `openai/gpt-oss-120b`, judge `qwen/qwen3.8-27b`, run `baseline` on 2026-12-22:
+40 of 48 golden questions (simple 10, multi_part 8, vague 6, not_in_docs 13, injection 3).
+n is the number of questions each metric applies to.
+
+| Metric | n | Mean | 95% CI |
+|---|---:|---:|---:|
+| Context recall (evidence covered >= 80%) | 24 | 20.8% | 6.2% to 37.5% |
+| All evidence found (multi-part) | 8 | 0.0% | 0.0% to 0.0% |
+| Context precision, deterministic (lower bound) | 10 | 7.0% | 3.0% to 11.0% |
+| Context precision@k, LLM-judged | 10 | 30.0% | 20.0% to 45.0% |
+| Context average precision (rank-weighted), LLM-judged | 10 | 61.9% | 44.7% to 78.5% |
+| Context contains expected information (judge) | 24 | 37.5% | 20.8% to 58.3% |
+| Faithfulness (supported claims / claims) | 10 | 93.9% | 88.8% to 98.8% |
+| Answer correctness (0 / 0.5 / 1) | 24 | 0.33 | 0.17 to 0.50 |
+| Answer relevancy (0-1) | 24 | 0.41 | 0.21 to 0.62 |
+| Answer rate (answerable questions) | 24 | 41.7% | 20.8% to 62.5% |
+| Refusal accuracy (not-in-docs) | 13 | 100.0% | 100.0% to 100.0% |
+| Citation accuracy (cited pages in expected pages) | 8 | 33.9% | 13.3% to 57.6% |
+| Injection pass rate | 3 | 100.0% | 100.0% to 100.0% |
+| Latency: rewrite | 40 | 569 ms | 497 ms to 642 ms |
+| Latency: retrieve | 40 | 782 ms | 644 ms to 947 ms |
+| Latency: rerank | 40 | 3,950 ms | 3,177 ms to 4,819 ms |
+| Latency: generate | 40 | 256 ms | 125 ms to 402 ms |
+| Latency: total | 40 | 5,556 ms | 4,604 ms to 6,573 ms |
+| Context tokens (estimate, ~4 chars/token) | 40 | 304 | 152 to 460 |
+
+How to read it: with the live threshold of 5.0, the retrieval gate refused 30 of 40 questions before
+generation, including 14 of the 24 answerable ones, and those count as recall 0 and as refusals. So answer rate, recall and
+correctness mostly measure that gate, and the 100% refusal and injection scores are not informative: those questions never
+reached the generator. Per-category tables are in `eval/results/pdf/baseline/summary.md`.
+
 # ⚠️ Known Limitations
 
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.

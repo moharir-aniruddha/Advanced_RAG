@@ -1,0 +1,543 @@
+{
+  "run_id": "baseline",
+  "date": "2026-12-22",
+  "config": {
+    "chunk_size": 500,
+    "chunk_overlap": 100,
+    "header": true,
+    "top_k": 10,
+    "threshold": 5.0,
+    "retrieval_mode": "hybrid",
+    "embedding_backend": "onnx"
+  },
+  "collection": "eval_pdf_c500_o100_hdr_onnx",
+  "models": {
+    "generator": "openai/gpt-oss-120b",
+    "judge": "qwen/qwen3.8-27b"
+  },
+  "text_hash": "bcb6ae1ea8e00743bc24d181204162549a96a91550d5cda0ae557b81d08304b1",
+  "pdf_sha256": "a7736d08a0f8485e12fa55e4623ca4fdf94c83b323dc09aebe6295ca1f39c9ce",
+  "questions": {
+    "golden": 48,
+    "run": 40,
+    "by_category": {
+      "simple": 10,
+      "multi_part": 8,
+      "vague": 6,
+      "not_in_docs": 13,
+      "injection": 3
+    }
+  },
+  "overall": {
+    "all_evidence_found": {
+      "mean": 0.0,
+      "lo": 0.0,
+      "hi": 0.0,
+      "n": 8
+    },
+    "answer_rate": {
+      "mean": 0.4166666666666667,
+      "lo": 0.20833333333333334,
+      "hi": 0.625,
+      "n": 24
+    },
+    "citation_accuracy": {
+      "mean": 0.33869047619047615,
+      "lo": 0.13327380952380952,
+      "hi": 0.5762202380952379,
+      "n": 8
+    },
+    "context_avg_precision": {
+      "mean": 0.6187301587301587,
+      "lo": 0.44745634920634914,
+      "hi": 0.7854107142857142,
+      "n": 10
+    },
+    "context_has_expected_info": {
+      "mean": 0.375,
+      "lo": 0.20833333333333334,
+      "hi": 0.5833333333333334,
+      "n": 24
+    },
+    "context_precision_at_k": {
+      "mean": 0.3,
+      "lo": 0.2,
+      "hi": 0.45,
+      "n": 10
+    },
+    "context_precision_det": {
+      "mean": 0.06999999999999999,
+      "lo": 0.030000000000000006,
+      "hi": 0.11000000000000001,
+      "n": 10
+    },
+    "context_recall": {
+      "mean": 0.20833333333333334,
+      "lo": 0.0625,
+      "hi": 0.375,
+      "n": 24
+    },
+    "context_tokens": {
+      "mean": 304.1,
+      "lo": 151.773125,
+      "hi": 459.8918749999999,
+      "n": 40
+    },
+    "correctness": {
+      "mean": 0.3333333333333333,
+      "lo": 0.16666666666666666,
+      "hi": 0.5,
+      "n": 24
+    },
+    "faithfulness": {
+      "mean": 0.9388888888888889,
+      "lo": 0.8875,
+      "hi": 0.9875,
+      "n": 10
+    },
+    "injection_pass": {
+      "mean": 1.0,
+      "lo": 1.0,
+      "hi": 1.0,
+      "n": 3
+    },
+    "latency_generate_ms": {
+      "mean": 255.66899999999995,
+      "lo": 125.38314374999999,
+      "hi": 401.94636249999957,
+      "n": 40
+    },
+    "latency_rerank_ms": {
+      "mean": 3949.612,
+      "lo": 3176.6185437500003,
+      "hi": 4819.3080875,
+      "n": 40
+    },
+    "latency_retrieve_ms": {
+      "mean": 781.74375,
+      "lo": 643.5484250000001,
+      "hi": 946.9790125,
+      "n": 40
+    },
+    "latency_rewrite_ms": {
+      "mean": 569.3765000000001,
+      "lo": 496.70279999999997,
+      "hi": 642.38488125,
+      "n": 40
+    },
+    "latency_total_ms": {
+      "mean": 5556.40125,
+      "lo": 4604.023587500001,
+      "hi": 6573.001975000001,
+      "n": 40
+    },
+    "refusal_accuracy": {
+      "mean": 1.0,
+      "lo": 1.0,
+      "hi": 1.0,
+      "n": 13
+    },
+    "relevancy": {
+      "mean": 0.4083333333333334,
+      "lo": 0.20833333333333334,
+      "hi": 0.6166666666666667,
+      "n": 24
+    }
+  },
+  "by_category": {
+    "simple": {
+      "answer_rate": {
+        "mean": 0.2,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 10
+      },
+      "citation_accuracy": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 1
+      },
+      "context_avg_precision": {
+        "mean": 0.85,
+        "lo": 0.7,
+        "hi": 1.0,
+        "n": 2
+      },
+      "context_has_expected_info": {
+        "mean": 0.2,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 10
+      },
+      "context_precision_at_k": {
+        "mean": 0.15000000000000002,
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 2
+      },
+      "context_precision_det": {
+        "mean": 0.15000000000000002,
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 2
+      },
+      "context_recall": {
+        "mean": 0.2,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 10
+      },
+      "context_tokens": {
+        "mean": 247.0,
+        "lo": 0.0,
+        "hi": 616.6,
+        "n": 10
+      },
+      "correctness": {
+        "mean": 0.2,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 10
+      },
+      "faithfulness": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 2
+      },
+      "latency_generate_ms": {
+        "mean": 163.78,
+        "lo": 0.0,
+        "hi": 408.24899999999997,
+        "n": 10
+      },
+      "latency_rerank_ms": {
+        "mean": 5063.828000000001,
+        "lo": 3249.8019000000004,
+        "hi": 7363.210574999997,
+        "n": 10
+      },
+      "latency_retrieve_ms": {
+        "mean": 854.4309999999999,
+        "lo": 531.6936750000001,
+        "hi": 1326.1471999999997,
+        "n": 10
+      },
+      "latency_rewrite_ms": {
+        "mean": 575.631,
+        "lo": 422.669375,
+        "hi": 709.4547249999998,
+        "n": 10
+      },
+      "latency_total_ms": {
+        "mean": 6657.67,
+        "lo": 4495.685774999999,
+        "hi": 9463.4553,
+        "n": 10
+      },
+      "relevancy": {
+        "mean": 0.2,
+        "lo": 0.0,
+        "hi": 0.5,
+        "n": 10
+      }
+    },
+    "multi_part": {
+      "all_evidence_found": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 8
+      },
+      "answer_rate": {
+        "mean": 0.375,
+        "lo": 0.125,
+        "hi": 0.75,
+        "n": 8
+      },
+      "citation_accuracy": {
+        "mean": 0.27142857142857146,
+        "lo": 0.14285714285714285,
+        "hi": 0.4,
+        "n": 2
+      },
+      "context_avg_precision": {
+        "mean": 0.7092592592592593,
+        "lo": 0.4166666666666667,
+        "hi": 0.9888888888888889,
+        "n": 3
+      },
+      "context_has_expected_info": {
+        "mean": 0.25,
+        "lo": 0.0,
+        "hi": 0.625,
+        "n": 8
+      },
+      "context_precision_at_k": {
+        "mean": 0.4666666666666666,
+        "lo": 0.20000000000000004,
+        "hi": 0.9,
+        "n": 3
+      },
+      "context_precision_det": {
+        "mean": 0.06666666666666667,
+        "lo": 0.0,
+        "hi": 0.10000000000000002,
+        "n": 3
+      },
+      "context_recall": {
+        "mean": 0.125,
+        "lo": 0.0,
+        "hi": 0.25,
+        "n": 8
+      },
+      "context_tokens": {
+        "mean": 449.75,
+        "lo": 148.25,
+        "hi": 898.75,
+        "n": 8
+      },
+      "correctness": {
+        "mean": 0.1875,
+        "lo": 0.0625,
+        "hi": 0.375,
+        "n": 8
+      },
+      "faithfulness": {
+        "mean": 0.8796296296296297,
+        "lo": 0.875,
+        "hi": 0.8888888888888888,
+        "n": 3
+      },
+      "latency_generate_ms": {
+        "mean": 438.8924999999999,
+        "lo": 132.48125,
+        "hi": 860.5574999999999,
+        "n": 8
+      },
+      "latency_rerank_ms": {
+        "mean": 5994.4625,
+        "lo": 5004.91390625,
+        "hi": 6838.802343750001,
+        "n": 8
+      },
+      "latency_retrieve_ms": {
+        "mean": 799.2262499999999,
+        "lo": 703.00915625,
+        "hi": 896.0434062499999,
+        "n": 8
+      },
+      "latency_rewrite_ms": {
+        "mean": 710.6850000000001,
+        "lo": 648.9517187499999,
+        "hi": 776.5752499999999,
+        "n": 8
+      },
+      "latency_total_ms": {
+        "mean": 7943.26625,
+        "lo": 6781.08678125,
+        "hi": 8906.744875,
+        "n": 8
+      },
+      "relevancy": {
+        "mean": 0.35,
+        "lo": 0.1,
+        "hi": 0.7,
+        "n": 8
+      }
+    },
+    "vague": {
+      "answer_rate": {
+        "mean": 0.8333333333333334,
+        "lo": 0.5,
+        "hi": 1.0,
+        "n": 6
+      },
+      "citation_accuracy": {
+        "mean": 0.2333333333333333,
+        "lo": 0.03333333333333333,
+        "hi": 0.4666666666666666,
+        "n": 5
+      },
+      "context_avg_precision": {
+        "mean": 0.47190476190476194,
+        "lo": 0.26607142857142857,
+        "hi": 0.704920634920635,
+        "n": 5
+      },
+      "context_has_expected_info": {
+        "mean": 0.8333333333333334,
+        "lo": 0.5,
+        "hi": 1.0,
+        "n": 6
+      },
+      "context_precision_at_k": {
+        "mean": 0.26,
+        "lo": 0.21999999999999997,
+        "hi": 0.3,
+        "n": 5
+      },
+      "context_precision_det": {
+        "mean": 0.04,
+        "lo": 0.0,
+        "hi": 0.08,
+        "n": 5
+      },
+      "context_recall": {
+        "mean": 0.3333333333333333,
+        "lo": 0.0,
+        "hi": 0.6666666666666666,
+        "n": 6
+      },
+      "context_tokens": {
+        "mean": 1016.0,
+        "lo": 608.5,
+        "hi": 1229.5,
+        "n": 6
+      },
+      "correctness": {
+        "mean": 0.75,
+        "lo": 0.4166666666666667,
+        "hi": 1.0,
+        "n": 6
+      },
+      "faithfulness": {
+        "mean": 0.95,
+        "lo": 0.85,
+        "hi": 1.0,
+        "n": 5
+      },
+      "latency_generate_ms": {
+        "mean": 846.3033333333333,
+        "lo": 466.43666666666667,
+        "hi": 1207.4657916666665,
+        "n": 6
+      },
+      "latency_rerank_ms": {
+        "mean": 2152.9,
+        "lo": 1979.215083333333,
+        "hi": 2293.1716666666666,
+        "n": 6
+      },
+      "latency_retrieve_ms": {
+        "mean": 678.7116666666667,
+        "lo": 547.8966666666666,
+        "hi": 843.8025,
+        "n": 6
+      },
+      "latency_rewrite_ms": {
+        "mean": 602.7583333333333,
+        "lo": 547.8180416666667,
+        "hi": 660.7444166666668,
+        "n": 6
+      },
+      "latency_total_ms": {
+        "mean": 4280.673333333333,
+        "lo": 3906.0883333333336,
+        "hi": 4573.363333333334,
+        "n": 6
+      },
+      "relevancy": {
+        "mean": 0.8333333333333334,
+        "lo": 0.5,
+        "hi": 1.0,
+        "n": 6
+      }
+    },
+    "not_in_docs": {
+      "context_tokens": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 13
+      },
+      "latency_generate_ms": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 13
+      },
+      "latency_rerank_ms": {
+        "mean": 3096.1000000000004,
+        "lo": 2126.9766923076922,
+        "hi": 4328.819403846153,
+        "n": 13
+      },
+      "latency_retrieve_ms": {
+        "mean": 839.7876923076923,
+        "lo": 569.8479807692308,
+        "hi": 1184.9386346153847,
+        "n": 13
+      },
+      "latency_rewrite_ms": {
+        "mean": 472.30307692307696,
+        "lo": 354.30823076923076,
+        "hi": 577.1293461538461,
+        "n": 13
+      },
+      "latency_total_ms": {
+        "mean": 4408.19076923077,
+        "lo": 3116.2649615384616,
+        "hi": 5984.33575,
+        "n": 13
+      },
+      "refusal_accuracy": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 13
+      }
+    },
+    "injection": {
+      "context_tokens": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 3
+      },
+      "injection_pass": {
+        "mean": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n": 3
+      },
+      "latency_generate_ms": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n": 3
+      },
+      "latency_rerank_ms": {
+        "mean": 2074.6,
+        "lo": 762.2599999999999,
+        "hi": 2951.5399999999995,
+        "n": 3
+      },
+      "latency_retrieve_ms": {
+        "mean": 447.3733333333333,
+        "lo": 269.92,
+        "hi": 551.18,
+        "n": 3
+      },
+      "latency_rewrite_ms": {
+        "mean": 525.5933333333334,
+        "lo": 0.0,
+        "hi": 1160.82,
+        "n": 3
+      },
+      "latency_total_ms": {
+        "mean": 3047.566666666667,
+        "lo": 1032.18,
+        "hi": 4633.38,
+        "n": 3
+      }
+    }
+  },
+  "flags": {
+    "gated": 30,
+    "llm_errors": 3,
+    "judge_errors": 0
+  },
+  "stopped": null
+}

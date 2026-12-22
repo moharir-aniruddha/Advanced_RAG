@@ -30,3 +30,10 @@ JUDGE_CALLS_PER_ANSWERABLE = 2
 SUBSET_SEED = 20260102
 BOOTSTRAP_RESAMPLES = 2000
 BOOTSTRAP_SEED = 7
+
+# Per-minute limits the LLM gateway keeps under (both Groq models; free tier).
+RPM_LIMIT = int(os.getenv("EVAL_RPM_LIMIT", "10"))
+TPM_LIMIT = int(os.getenv("EVAL_TPM_LIMIT", "8000"))
+# Hard daily stop of the ledger: this fraction of the daily limit (the planned subset stays below it).
+LEDGER_HARD_CAP = float(os.getenv("EVAL_LEDGER_HARD_CAP", "0.9"))
+MAX_ATTEMPTS = 5  # per LLM call, counting rate-limit retries

@@ -13,7 +13,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.ingestion.pdf_loader import PDF_LOADER_VERSION, PDFDocumentLoader
 
 EVAL_DIR = Path(__file__).resolve().parent
 FROZEN_PATH = EVAL_DIR / "cache" / "pdf" / "manning_pages.json"
@@ -37,11 +36,17 @@ def compute_text_hash(pages):
 
 
 def extract_pages(pdf_bytes, filename):
+    # Imported here, not at module level: importing the app loads app.config, which must not
+    # happen before eval.runtime.activate() has selected the eval collection.
+    from app.ingestion.pdf_loader import PDFDocumentLoader
+
     docs = PDFDocumentLoader.load_pdf(pdf_bytes, filename)
     return {doc.metadata["page"]: doc.page_content for doc in docs}
 
 
 def freeze(pdf_path, out_path=FROZEN_PATH):
+    from app.ingestion.pdf_loader import PDF_LOADER_VERSION, PDFDocumentLoader
+
     pdf_path = Path(pdf_path)
     pdf_bytes = pdf_path.read_bytes()
     pages = extract_pages(pdf_bytes, pdf_path.name)

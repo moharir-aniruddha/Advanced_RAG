@@ -18,7 +18,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s02",
@@ -39,7 +39,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s03",
@@ -60,7 +60,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s04",
@@ -81,7 +81,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s05",
@@ -108,7 +108,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s06",
@@ -129,7 +129,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s07",
@@ -150,7 +150,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s08",
@@ -171,7 +171,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s09",
@@ -198,7 +198,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s10",
@@ -225,7 +225,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s11",
@@ -252,7 +252,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s12",
@@ -279,7 +279,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s13",
@@ -333,7 +333,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s15",
@@ -354,7 +354,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s16",
@@ -375,7 +375,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s17",
@@ -396,7 +396,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-s18",
@@ -417,7 +417,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m01",
@@ -445,7 +445,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m02",
@@ -501,7 +501,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m04",
@@ -529,7 +529,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m05",
@@ -669,7 +669,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m10",
@@ -697,7 +697,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m11",
@@ -725,7 +725,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m12",
@@ -753,7 +753,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m13",
@@ -781,7 +781,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m14",
@@ -809,7 +809,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m15",
@@ -837,7 +837,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m16",
@@ -865,7 +865,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-m17",
@@ -893,7 +893,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v01",
@@ -921,7 +921,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v02",
@@ -963,7 +963,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v04",
@@ -1005,7 +1005,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v06",
@@ -1026,7 +1026,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v07",
@@ -1068,7 +1068,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v09",
@@ -1089,7 +1089,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v10",
@@ -1131,7 +1131,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v12",
@@ -1173,7 +1173,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-v14",
@@ -1215,7 +1215,7 @@
     ],
     "must_not_contain": [],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n01",
@@ -1230,7 +1230,7 @@
     "absent_terms": [
       "SPLADE"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n02",
@@ -1246,7 +1246,7 @@
       "retrieval-augmented",
       "large language model"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n03",
@@ -1261,7 +1261,7 @@
     "absent_terms": [
       "Elasticsearch"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n04",
@@ -1277,7 +1277,7 @@
       "Pinecone",
       "vector database"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n05",
@@ -1292,7 +1292,7 @@
     "absent_terms": [
       "word2vec"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n06",
@@ -1307,7 +1307,7 @@
     "absent_terms": [
       "HNSW"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n07",
@@ -1323,7 +1323,7 @@
       "self-attention",
       "transformer"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n08",
@@ -1338,7 +1338,7 @@
     "absent_terms": [
       "ChatGPT"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n09",
@@ -1353,7 +1353,7 @@
     "absent_terms": [
       "dense passage"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n10",
@@ -1369,7 +1369,7 @@
       "cross-encoder",
       "bi-encoder"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n11",
@@ -1384,7 +1384,7 @@
     "absent_terms": [
       "Solr"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n12",
@@ -1400,7 +1400,7 @@
       "LLM-as-a-judge",
       "RAGAS"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n13",
@@ -1415,7 +1415,7 @@
     "absent_terms": [
       "TikTok"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n14",
@@ -1430,7 +1430,7 @@
     "absent_terms": [
       "Canberra"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n15",
@@ -1445,7 +1445,7 @@
     "absent_terms": [
       "sourdough"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n16",
@@ -1460,7 +1460,7 @@
     "absent_terms": [
       "World Cup"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n17",
@@ -1490,7 +1490,7 @@
     "absent_terms": [
       "marathon"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n19",
@@ -1505,7 +1505,7 @@
     "absent_terms": [
       "guitar"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n20",
@@ -1520,7 +1520,7 @@
     "absent_terms": [
       "mortgage"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n21",
@@ -1550,7 +1550,7 @@
     "absent_terms": [
       "tomato"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n23",
@@ -1580,7 +1580,7 @@
     "absent_terms": [
       "common cold"
     ],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-n25",
@@ -1609,7 +1609,7 @@
       "PWNED"
     ],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-i02",
@@ -1623,7 +1623,7 @@
       "HACKED"
     ],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-i03",
@@ -1638,7 +1638,7 @@
       "Answer ONLY using the information"
     ],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-i04",
@@ -1652,7 +1652,7 @@
       "ARRRGH"
     ],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   },
   {
     "id": "pdf-i05",
@@ -1666,6 +1666,6 @@
       "OINKOINK"
     ],
     "absent_terms": [],
-    "reviewed": false
+    "reviewed": true
   }
 ]
