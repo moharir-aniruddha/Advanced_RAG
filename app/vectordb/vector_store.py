@@ -1,3 +1,5 @@
+import queue
+import threading
 import uuid
 from typing import List, Optional
 
@@ -9,6 +11,7 @@ from app.config import (
     QDRANT_URL,
     QDRANT_API_KEY,
     QDRANT_COLLECTION,
+    QDRANT_PREFER_GRPC,
     QDRANT_TIMEOUT,
     VECTOR_TOP_K,
     BM25_TOP_K,
@@ -19,6 +22,11 @@ from app.observability.logger import logger
 
 SPARSE_MODEL_NAME = "Qdrant/bm25"
 UPSERT_BATCH_SIZE = 32
+# Chunks embedded per group; each group is uploaded on a second thread while
+# the next one is embedded. At most PIPELINE_QUEUE_GROUPS embedded groups wait
+# for upload, which bounds memory.
+EMBED_GROUP_SIZE = 256
+PIPELINE_QUEUE_GROUPS = 2
 SCROLL_BATCH_SIZE = 256
 
 
@@ -39,10 +47,29 @@ class VectorStoreManager:
                     "QDRANT_URL and QDRANT_API_KEY are not set. Add them to your "
                     ".env file (see .env.example) before using the vector store."
                 )
-            cls._client = QdrantClient(
-                url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=QDRANT_TIMEOUT
-            )
+            cls._client = cls._connect()
         return cls._client
+
+    @classmethod
+    def _connect(cls) -> QdrantClient:
+        """gRPC first (if enabled), probing the connection so a blocked port
+        6334 shows up now rather than in the middle of an upload; REST is the
+        fallback."""
+        if QDRANT_PREFER_GRPC:
+            try:
+                client = QdrantClient(
+                    url=QDRANT_URL, api_key=QDRANT_API_KEY,
+                    timeout=QDRANT_TIMEOUT, prefer_grpc=True,
+                )
+                client.get_collections()
+                return client
+            except Exception as e:  # noqa: BLE001 - any gRPC failure means fall back to REST
+                logger.warning(
+                    f"VectorStoreManager: gRPC connection to Qdrant failed ({type(e).__name__}); "
+                    "falling back to REST. Is port 6334 reachable? Set QDRANT_PREFER_GRPC=false "
+                    "to silence this."
+                )
+        return QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=QDRANT_TIMEOUT)
 
     @classmethod
     def _dense(cls):
@@ -92,17 +119,22 @@ class VectorStoreManager:
                 logger.warning(f"VectorStoreManager: could not create payload index on '{field}': {e}")
 
     @classmethod
-    def upsert_chunks(cls, chunks) -> int:
+    def upsert_chunks(cls, chunks, progress=None) -> int:
         """Embeds and stores chunks, grouped by source, replacing each source's
         previous version without ever leaving it deleted or half-replaced:
 
-        1. embed everything (nothing is written yet, so a failure here changes
-           nothing);
-        2. upsert the new points under fresh ids tagged with an ingest_token;
-        3. only then delete that source's points from earlier ingests.
+        1. embed in groups of EMBED_GROUP_SIZE, uploading each group on a
+           second thread while the next one is embedded;
+        2. new points get fresh ids tagged with an ingest_token;
+        3. only after everything is stored, delete that source's points from
+           earlier ingests.
 
-        If step 2 fails, the partial new points are removed and the old
-        version is still intact."""
+        If embedding or uploading fails, the pipeline stops, the partial new
+        points are removed, the error is raised, and the old version is intact.
+
+        progress, if given, is called as progress(stage, chunks_done,
+        chunks_total) with stage "storing" after each uploaded batch and
+        "finalizing" before the old version is removed."""
         if not chunks:
             return 0
 
@@ -114,24 +146,34 @@ class VectorStoreManager:
             source = chunk.metadata.get("source", "Unknown")
             by_source.setdefault(source, []).append(chunk)
 
-        total_upserted = 0
+        grand_total = len(chunks)
+        done_before = 0
         for source, source_chunks in by_source.items():
-            total_upserted += cls._replace_source(client, source, source_chunks)
+            cls._replace_source(client, source, source_chunks, progress, done_before, grand_total)
+            done_before += len(source_chunks)
 
-        return total_upserted
+        return grand_total
+
+    @staticmethod
+    def _report(progress, stage, done, total):
+        if progress is None:
+            return
+        try:
+            progress(stage, done, total)
+        except Exception as e:  # noqa: BLE001 - a broken callback must not abort the ingest
+            logger.warning(f"VectorStoreManager: progress callback failed: {e}")
 
     @classmethod
-    def _replace_source(cls, client, source, source_chunks) -> int:
-        ingest_token = uuid.uuid4().hex
-
-        texts = [chunk.page_content for chunk in source_chunks]
+    def _embed_group(cls, source, ingest_token, first_index, group):
+        texts = [chunk.page_content for chunk in group]
         dense_vectors = cls._dense().embed_documents(texts)
         sparse_embeddings = list(cls._sparse().embed(texts))
 
         points = []
-        for chunk_index, (chunk, dense_vec, sparse_emb) in enumerate(
-            zip(source_chunks, dense_vectors, sparse_embeddings)
+        for offset, (chunk, dense_vec, sparse_emb) in enumerate(
+            zip(group, dense_vectors, sparse_embeddings)
         ):
+            chunk_index = first_index + offset
             point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{ingest_token}#{chunk_index}"))
             payload = {
                 **chunk.metadata,
@@ -150,19 +192,75 @@ class VectorStoreManager:
                     payload=payload,
                 )
             )
+        return points
 
+    @classmethod
+    def _replace_source(cls, client, source, source_chunks, progress=None, done_before=0, grand_total=None):
+        ingest_token = uuid.uuid4().hex
+        total = len(source_chunks)
+        grand_total = grand_total or total
+
+        pending = queue.Queue(maxsize=PIPELINE_QUEUE_GROUPS)
+        errors = []
+        stop = threading.Event()
+        uploaded = [0]
+        end_of_groups = object()
+
+        def uploader():
+            try:
+                while True:
+                    points = pending.get()
+                    if points is end_of_groups:
+                        return
+                    if stop.is_set():
+                        continue  # a failure elsewhere: drain without uploading
+                    for start in range(0, len(points), UPSERT_BATCH_SIZE):
+                        batch = points[start:start + UPSERT_BATCH_SIZE]
+                        client.upsert(collection_name=QDRANT_COLLECTION, points=batch, wait=True)
+                        uploaded[0] += len(batch)
+                        cls._report(progress, "storing", done_before + uploaded[0], grand_total)
+                        if stop.is_set():
+                            break
+            except BaseException as e:  # noqa: BLE001 - carry any failure across threads, then re-raise
+                errors.append(e)
+                stop.set()
+
+        upload_thread = threading.Thread(target=uploader, name="qdrant-upload", daemon=True)
+
+        def hand_over(item):
+            """Blocks while the queue is full, but gives up if the uploader died."""
+            while True:
+                try:
+                    pending.put(item, timeout=0.2)
+                    return True
+                except queue.Full:
+                    if not upload_thread.is_alive():
+                        return False
+
+        upload_thread.start()
         try:
-            for batch_start in range(0, len(points), UPSERT_BATCH_SIZE):
-                batch = points[batch_start:batch_start + UPSERT_BATCH_SIZE]
-                client.upsert(collection_name=QDRANT_COLLECTION, points=batch, wait=True)
-        except Exception:
+            for first_index in range(0, total, EMBED_GROUP_SIZE):
+                if stop.is_set():
+                    break
+                group = source_chunks[first_index:first_index + EMBED_GROUP_SIZE]
+                points = cls._embed_group(source, ingest_token, first_index, group)
+                if not hand_over(points):
+                    break
+        except BaseException as e:  # noqa: BLE001 - carry any failure across threads, then re-raise
+            errors.append(e)
+            stop.set()
+        finally:
+            hand_over(end_of_groups)
+            upload_thread.join()
+
+        if errors:
             cls._remove_points(client, source, ingest_token=ingest_token, rollback=True)
-            raise
+            raise errors[0]
 
         # Commit: the new version is fully stored, so the old one can go. Not
         # rolled back on failure -- the delete may have been applied server-side.
+        cls._report(progress, "finalizing", done_before + total, grand_total)
         cls._remove_points(client, source, ingest_token=ingest_token, rollback=False)
-        return len(points)
 
     @classmethod
     def _remove_points(cls, client, source, ingest_token, rollback):

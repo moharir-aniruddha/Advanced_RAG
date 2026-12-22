@@ -59,7 +59,7 @@ def ingest_urls(urls: list):
     }
 
 
-def ingest_pdf(file_bytes: bytes, filename: str):
+def ingest_pdf(file_bytes: bytes, filename: str, progress=None):
     """
     Loads, chunks, and stores one uploaded PDF in Qdrant.
 
@@ -67,8 +67,16 @@ def ingest_pdf(file_bytes: bytes, filename: str):
     deletes by source first). If the content differs from what was stored,
     that is logged.
 
+    progress, if given, is called as progress(stage, chunks_done, chunks_total)
+    with stage "extracting", "chunking", "storing" or "finalizing".
+
     Returns a dict: {"ingested": [sources], "failed": [{"source", "reason"}], "chunks": n}
     """
+    def report(stage, done=0, total=0):
+        if progress is not None:
+            progress(stage, done, total)
+
+    report("extracting")
     try:
         docs = PDFDocumentLoader.load_pdf(file_bytes, filename)
     except ValueError as e:
@@ -91,8 +99,10 @@ def ingest_pdf(file_bytes: bytes, filename: str):
             f"(doc_id {old_doc_id[:12]} -> {new_doc_id[:12]}); replacing its old chunks."
         )
 
+    report("chunking")
     chunks = DocumentChunker.split_documents(docs)
-    chunk_count = VectorStoreManager.upsert_chunks(chunks) if chunks else 0
+    report("storing", 0, len(chunks))
+    chunk_count = VectorStoreManager.upsert_chunks(chunks, progress=progress) if chunks else 0
 
     return {
         "ingested": [source],

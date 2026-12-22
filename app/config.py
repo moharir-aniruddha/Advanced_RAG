@@ -18,6 +18,9 @@ QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "advanced_rag")
 # Seconds per Qdrant request. The client's own default is far too short for
 # upserting embedded batches over a slow link.
 QDRANT_TIMEOUT = int(os.getenv("QDRANT_TIMEOUT", "60"))
+# gRPC (port 6334) is faster than REST for bulk upserts. If it cannot connect,
+# the client falls back to REST (port 6333) with a warning.
+QDRANT_PREFER_GRPC = os.getenv("QDRANT_PREFER_GRPC", "true").strip().lower() in ("1", "true", "yes", "on")
 
 BM25_TOP_K = 10
 VECTOR_TOP_K = 15

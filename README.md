@@ -331,6 +331,15 @@ python -m scripts.check_qdrant
 
 This creates the collection if it doesn't exist yet, and prints the collection name and how many chunks are currently stored.
 
+### gRPC and port 6334
+
+Bulk uploads use Qdrant's gRPC API by default, which is faster than REST. **Your network must allow outbound connections to port 6334** on the cluster host (REST uses 6333). If the gRPC connection fails, the app logs a warning and falls back to REST automatically, so nothing breaks, but uploads are slower.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QDRANT_PREFER_GRPC` | `true` | Set to `false` to use REST only (silences the fallback warning if 6334 is blocked). |
+| `QDRANT_TIMEOUT` | `60` | Seconds allowed for each Qdrant request. |
+
 ---
 
 # ▶️ Run the Application

@@ -67,6 +67,17 @@ def _finish_job(job_id, status, result=None, error=None):
         job.update(status=status, result=result, error=error, finished_at=time.time())
 
 
+def _set_progress(job_id, stage, chunks_done, chunks_total):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job["progress"] = {
+                "stage": stage,
+                "chunks_done": chunks_done,
+                "chunks_total": chunks_total,
+            }
+
+
 def _run_ingest_job(job_id):
     with _jobs_lock:
         job = _jobs[job_id]
@@ -76,7 +87,10 @@ def _run_ingest_job(job_id):
         filename = job["filename"]
 
     try:
-        result = ingest_pdf(file_bytes, filename)
+        result = ingest_pdf(
+            file_bytes, filename,
+            progress=lambda stage, done, total: _set_progress(job_id, stage, done, total),
+        )
     except ValueError as e:
         _finish_job(job_id, "failed", error=str(e))
         return
@@ -180,6 +194,7 @@ def handle_upload(file: UploadFile = File(...)):
             "file_bytes": file_bytes,
             "result": None,
             "error": None,
+            "progress": {"stage": "queued", "chunks_done": 0, "chunks_total": 0},
             "created_at": time.time(),
             "finished_at": None,
         }
@@ -203,6 +218,7 @@ def handle_upload_status(job_id: str):
             "job_id": job_id,
             "status": job["status"],
             "filename": job["filename"],
+            "progress": job["progress"],
             "result": job["result"],
             "error": job["error"],
         }

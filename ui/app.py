@@ -37,7 +37,14 @@ def upload_status():
         body = resp.json()
         status = body.get("status")
         if status in ("queued", "running"):
-            st.info(f"{job['name']}: {status}...")
+            progress = body.get("progress") or {}
+            stage = progress.get("stage") or status
+            total = progress.get("chunks_total") or 0
+            done = progress.get("chunks_done") or 0
+            if total and stage in ("storing", "finalizing"):
+                st.progress(min(done / total, 1.0), text=f"{job['name']}: {stage} {done}/{total} chunks")
+            else:
+                st.info(f"{job['name']}: {stage}...")
             return
         if status == "done":
             chunks = (body.get("result") or {}).get("chunks", 0)

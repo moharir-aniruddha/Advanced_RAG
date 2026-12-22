@@ -65,13 +65,13 @@ def wait_for(client, job_id, timeout=5.0):
     raise AssertionError("job did not finish in time")
 
 
-def ok_ingest(file_bytes, filename):
+def ok_ingest(file_bytes, filename, progress=None):
     return {"ingested": [filename], "failed": [], "chunks": 4}
 
 
 def blocking_ingest(release):
     """An ingest_pdf stand-in that holds the worker until `release` is set."""
-    def fake(file_bytes, filename):
+    def fake(file_bytes, filename, progress=None):
         release.wait(timeout=10)
         return {"ingested": [filename], "failed": [], "chunks": 1}
     return fake
@@ -80,7 +80,7 @@ def blocking_ingest(release):
 def test_upload_returns_202_then_job_completes(api, client, monkeypatch):
     seen = {}
 
-    def fake_ingest_pdf(file_bytes, filename):
+    def fake_ingest_pdf(file_bytes, filename, progress=None):
         seen["args"] = (file_bytes, filename)
         return {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
 
@@ -97,6 +97,35 @@ def test_upload_returns_202_then_job_completes(api, client, monkeypatch):
     assert final["status"] == "done"
     assert final["result"] == {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
     assert seen["args"] == (data, "policy.pdf")
+
+
+def test_status_reports_progress_while_running_and_when_queued(api, client, monkeypatch):
+    reached = threading.Event()
+    release = threading.Event()
+
+    def fake(file_bytes, filename, progress=None):
+        progress("extracting", 0, 0)
+        progress("storing", 0, 600)
+        progress("storing", 256, 600)
+        reached.set()
+        release.wait(timeout=10)
+        return {"ingested": [filename], "failed": [], "chunks": 600}
+
+    monkeypatch.setattr(api, "ingest_pdf", fake)
+
+    first = upload(client, name="a.pdf").json()["job_id"]
+    reached.wait(timeout=5)
+    second = upload(client, name="b.pdf").json()["job_id"]
+
+    running = client.get(f"/upload/{first}").json()
+    queued = client.get(f"/upload/{second}").json()
+    release.set()
+    wait_for(client, first)
+    wait_for(client, second)
+
+    assert running["status"] == "running"
+    assert running["progress"] == {"stage": "storing", "chunks_done": 256, "chunks_total": 600}
+    assert queued["progress"] == {"stage": "queued", "chunks_done": 0, "chunks_total": 0}
 
 
 def test_file_bytes_are_released_once_the_job_starts(api, client, monkeypatch):
@@ -160,7 +189,7 @@ def test_pdf_without_text_fails_the_job_with_the_loader_message(api, client, mon
 
 
 def test_value_error_in_job_is_reported_with_message(api, client, monkeypatch):
-    def boom(b, n):
+    def boom(b, n, progress=None):
         raise ValueError("QDRANT_URL and QDRANT_API_KEY are not set.")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
@@ -172,7 +201,7 @@ def test_value_error_in_job_is_reported_with_message(api, client, monkeypatch):
 
 
 def test_unexpected_error_in_job_is_generic(api, client, monkeypatch):
-    def boom(b, n):
+    def boom(b, n, progress=None):
         raise RuntimeError("secret internal detail")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
@@ -186,7 +215,7 @@ def test_unexpected_error_in_job_is_generic(api, client, monkeypatch):
 def test_a_failed_job_does_not_block_the_next_one(api, client, monkeypatch):
     calls = []
 
-    def flaky(b, n):
+    def flaky(b, n, progress=None):
         calls.append(n)
         if n == "a.pdf":
             raise RuntimeError("x")
@@ -207,7 +236,7 @@ def test_jobs_run_one_at_a_time_in_order(api, client, monkeypatch):
     order = []
     running = []
 
-    def fake(b, n):
+    def fake(b, n, progress=None):
         running.append(n)
         assert len(running) == 1, "two jobs ran at once"
         release.wait(timeout=10)
