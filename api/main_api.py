@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import List
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, clear_data
@@ -85,11 +85,13 @@ def _run_ingest_job(job_id):
         file_bytes = job.pop("file_bytes")
         job["status"] = "running"
         filename = job["filename"]
+        force = job["force"]
 
     try:
         result = ingest_pdf(
             file_bytes, filename,
             progress=lambda stage, done, total: _set_progress(job_id, stage, done, total),
+            force=force,
         )
     except ValueError as e:
         _finish_job(job_id, "failed", error=str(e))
@@ -144,7 +146,7 @@ def handle_ingestion(request: IngestRequest):
 
 
 @app.post("/upload", status_code=202)
-def handle_upload(file: UploadFile = File(...)):
+def handle_upload(file: UploadFile = File(...), force: bool = Form(False)):
     # Content-type and extension are client-controlled, so neither is checked
     # here; the loader validates the PDF magic bytes.
     try:
@@ -191,6 +193,7 @@ def handle_upload(file: UploadFile = File(...)):
         _jobs[job_id] = {
             "status": "queued",
             "filename": filename,
+            "force": force,
             "file_bytes": file_bytes,
             "result": None,
             "error": None,

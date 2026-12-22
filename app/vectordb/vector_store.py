@@ -8,6 +8,10 @@ from qdrant_client import QdrantClient, models
 from fastembed import SparseTextEmbedding
 
 from app.config import (
+    EMBEDDING_BACKEND,
+    EMBEDDING_CACHE_ENABLED,
+    EMBEDDING_CACHE_PATH,
+    EMBEDDING_MODEL,
     QDRANT_URL,
     QDRANT_API_KEY,
     QDRANT_COLLECTION,
@@ -17,6 +21,7 @@ from app.config import (
     BM25_TOP_K,
     FUSION_TOP_K,
 )
+from app.embeddings.cache import CachedEmbeddings, EmbeddingCache
 from app.embeddings.embedding_model import get_embedding_model
 from app.observability.logger import logger
 
@@ -74,7 +79,10 @@ class VectorStoreManager:
     @classmethod
     def _dense(cls):
         if cls._dense_model is None:
-            cls._dense_model = get_embedding_model()
+            model = get_embedding_model()
+            if EMBEDDING_CACHE_ENABLED:
+                model = CachedEmbeddings(model, EMBEDDING_MODEL, EMBEDDING_BACKEND, EmbeddingCache(EMBEDDING_CACHE_PATH))
+            cls._dense_model = model
         return cls._dense_model
 
     @classmethod
@@ -297,25 +305,38 @@ class VectorStoreManager:
             wait=True,
         )
 
+    @staticmethod
+    def _source_filter(source):
+        return models.Filter(
+            must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]
+        )
+
     @classmethod
-    def get_source_doc_id(cls, source):
-        """doc_id stored for a source's chunks, or None if the source is not
-        stored (or its chunks carry no doc_id, e.g. URLs)."""
+    def get_source_ingest_info(cls, source):
+        """{"doc_id", "ingest_config_hash"} stored on one of the source's
+        chunks, or None if the source is not stored. Either value is None for
+        chunks that don't carry it (URLs, or PDFs ingested before the skip rule)."""
         client = cls.client()
         if not client.collection_exists(QDRANT_COLLECTION):
             return None
         points, _ = client.scroll(
             collection_name=QDRANT_COLLECTION,
-            scroll_filter=models.Filter(
-                must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]
-            ),
-            with_payload=["doc_id"],
+            scroll_filter=cls._source_filter(source),
+            with_payload=["doc_id", "ingest_config_hash"],
             with_vectors=False,
             limit=1,
         )
         if not points:
             return None
-        return (points[0].payload or {}).get("doc_id")
+        payload = points[0].payload or {}
+        return {"doc_id": payload.get("doc_id"), "ingest_config_hash": payload.get("ingest_config_hash")}
+
+    @classmethod
+    def count_source(cls, source) -> int:
+        client = cls.client()
+        if not client.collection_exists(QDRANT_COLLECTION):
+            return 0
+        return client.count(QDRANT_COLLECTION, count_filter=cls._source_filter(source), exact=True).count
 
     @classmethod
     def clear_database(cls):

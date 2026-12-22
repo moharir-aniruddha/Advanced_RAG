@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 
 load_dotenv()
 
@@ -14,6 +15,8 @@ EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "onnx").strip().lower()
 RERANKER_MODEL = (
     "cross-encoder/ms-marco-MiniLM-L-6-v2"
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
@@ -45,6 +48,16 @@ MAX_SESSIONS = 500
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+# Dense-vector cache keyed by (model, backend, exact text). Lives under .cache/
+# (git-ignored). Re-ingesting text that was embedded before costs no embedding.
+EMBEDDING_CACHE_ENABLED = os.getenv("EMBEDDING_CACHE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+EMBEDDING_CACHE_PATH = os.getenv("EMBEDDING_CACHE_PATH", str(PROJECT_ROOT / ".cache" / "embeddings.sqlite"))
+
+# Part of the ingest config hash (see app/main.py). The chunker always prepends
+# the "Document: <source>[, page N]" header; bump this string if that header's
+# format ever changes, so already-ingested documents are not wrongly skipped.
+CONTEXT_HEADER_VERSION = "source-page-v1"
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 600
 

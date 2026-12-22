@@ -8,6 +8,10 @@ from pypdf import PdfReader
 
 from app.config import MAX_PDF_PAGES, MAX_UPLOAD_BYTES
 
+# Bump when extraction or cleaning changes what text a PDF produces; it is part
+# of the ingest config hash, so changed output re-ingests instead of skipping.
+PDF_LOADER_VERSION = "1"
+
 # A page with fewer cleaned characters than this is treated as having no text
 # (blank, image-only / scanned, or nothing but a header and footer).
 MIN_PAGE_CHARS = 20

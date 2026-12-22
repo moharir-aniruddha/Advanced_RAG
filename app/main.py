@@ -1,6 +1,16 @@
+import hashlib
+import json
+
+from app.config import (
+    CHUNK_OVERLAP,
+    CHUNK_SIZE,
+    CONTEXT_HEADER_VERSION,
+    EMBEDDING_BACKEND,
+    EMBEDDING_MODEL,
+)
 from app.ingestion.loader import WebDocumentLoader
 from app.ingestion.chunker import DocumentChunker
-from app.ingestion.pdf_loader import PDFDocumentLoader
+from app.ingestion.pdf_loader import PDF_LOADER_VERSION, PDFDocumentLoader
 from app.observability.logger import logger
 from app.vectordb.vector_store import VectorStoreManager
 from app.generation.generator import ResponseGenerator
@@ -59,22 +69,72 @@ def ingest_urls(urls: list):
     }
 
 
-def ingest_pdf(file_bytes: bytes, filename: str, progress=None):
+def ingest_config_hash() -> str:
+    """Fingerprint of everything that decides what a PDF turns into once
+    ingested: chunking, the context header, the embedding model and engine,
+    and the loader/extraction version. If it changes, an already-ingested file
+    is no longer "the same" and is not skipped."""
+    config = {
+        "chunk_size": CHUNK_SIZE,
+        "chunk_overlap": CHUNK_OVERLAP,
+        "context_header": CONTEXT_HEADER_VERSION,
+        "embedding_model": EMBEDDING_MODEL,
+        "embedding_backend": EMBEDDING_BACKEND,
+        "pdf_loader": PDF_LOADER_VERSION,
+    }
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def ingest_pdf(file_bytes: bytes, filename: str, progress=None, force: bool = False):
     """
     Loads, chunks, and stores one uploaded PDF in Qdrant.
 
-    Re-uploading the same filename replaces its old chunks (upsert_chunks
-    deletes by source first). If the content differs from what was stored,
-    that is logged.
+    Skip rule: if a document with the same filename, the same file content
+    (doc_id = sha256 of the bytes) and the same ingest config hash is already
+    stored, nothing is done and a result with "skipped": True is returned.
+    force=True bypasses that and always re-ingests.
+
+    Re-uploading the same filename otherwise replaces its old chunks (the old
+    version is removed only after the new one is fully stored). If the content
+    differs from what was stored, that is logged.
 
     progress, if given, is called as progress(stage, chunks_done, chunks_total)
-    with stage "extracting", "chunking", "storing" or "finalizing".
+    with stage "checking", "extracting", "chunking", "storing" or "finalizing".
 
-    Returns a dict: {"ingested": [sources], "failed": [{"source", "reason"}], "chunks": n}
+    Returns a dict: {"ingested": [sources], "failed": [{"source", "reason"}], "chunks": n},
+    plus "skipped": True and "message" when the skip rule applied.
     """
     def report(stage, done=0, total=0):
         if progress is not None:
             progress(stage, done, total)
+
+    source = PDFDocumentLoader.sanitize_filename(filename)
+    doc_id = hashlib.sha256(file_bytes).hexdigest()
+    config_hash = ingest_config_hash()
+
+    report("checking")
+    stored = VectorStoreManager.get_source_ingest_info(source)
+    if stored and not force:
+        if stored["doc_id"] == doc_id and stored["ingest_config_hash"] == config_hash:
+            existing = VectorStoreManager.count_source(source)
+            logger.info(f"ingest_pdf: '{source}' is already ingested (same content and config); skipping.")
+            return {
+                "ingested": [source],
+                "failed": [],
+                "chunks": existing,
+                "skipped": True,
+                "message": "skipped: already ingested",
+            }
+    if stored:
+        if stored["doc_id"] and stored["doc_id"] != doc_id:
+            logger.info(
+                f"ingest_pdf: '{source}' re-uploaded with different content "
+                f"(doc_id {stored['doc_id'][:12]} -> {doc_id[:12]}); replacing its old chunks."
+            )
+        elif force:
+            logger.info(f"ingest_pdf: '{source}' re-ingested (force).")
+        else:
+            logger.info(f"ingest_pdf: '{source}' ingest config or format changed; re-ingesting.")
 
     report("extracting")
     try:
@@ -82,25 +142,14 @@ def ingest_pdf(file_bytes: bytes, filename: str, progress=None):
     except ValueError as e:
         return {
             "ingested": [],
-            "failed": [{
-                "source": PDFDocumentLoader.sanitize_filename(filename),
-                "reason": str(e),
-            }],
+            "failed": [{"source": source, "reason": str(e)}],
             "chunks": 0,
         }
 
-    source = docs[0].metadata["source"]
-    new_doc_id = docs[0].metadata["doc_id"]
-
-    old_doc_id = VectorStoreManager.get_source_doc_id(source)
-    if old_doc_id and old_doc_id != new_doc_id:
-        logger.info(
-            f"ingest_pdf: '{source}' re-uploaded with different content "
-            f"(doc_id {old_doc_id[:12]} -> {new_doc_id[:12]}); replacing its old chunks."
-        )
-
     report("chunking")
     chunks = DocumentChunker.split_documents(docs)
+    for chunk in chunks:
+        chunk.metadata["ingest_config_hash"] = config_hash
     report("storing", 0, len(chunks))
     chunk_count = VectorStoreManager.upsert_chunks(chunks, progress=progress) if chunks else 0
 

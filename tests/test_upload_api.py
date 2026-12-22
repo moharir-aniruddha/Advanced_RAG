@@ -65,13 +65,13 @@ def wait_for(client, job_id, timeout=5.0):
     raise AssertionError("job did not finish in time")
 
 
-def ok_ingest(file_bytes, filename, progress=None):
+def ok_ingest(file_bytes, filename, progress=None, force=False):
     return {"ingested": [filename], "failed": [], "chunks": 4}
 
 
 def blocking_ingest(release):
     """An ingest_pdf stand-in that holds the worker until `release` is set."""
-    def fake(file_bytes, filename, progress=None):
+    def fake(file_bytes, filename, progress=None, force=False):
         release.wait(timeout=10)
         return {"ingested": [filename], "failed": [], "chunks": 1}
     return fake
@@ -80,7 +80,7 @@ def blocking_ingest(release):
 def test_upload_returns_202_then_job_completes(api, client, monkeypatch):
     seen = {}
 
-    def fake_ingest_pdf(file_bytes, filename, progress=None):
+    def fake_ingest_pdf(file_bytes, filename, progress=None, force=False):
         seen["args"] = (file_bytes, filename)
         return {"ingested": ["policy.pdf"], "failed": [], "chunks": 4}
 
@@ -103,7 +103,7 @@ def test_status_reports_progress_while_running_and_when_queued(api, client, monk
     reached = threading.Event()
     release = threading.Event()
 
-    def fake(file_bytes, filename, progress=None):
+    def fake(file_bytes, filename, progress=None, force=False):
         progress("extracting", 0, 0)
         progress("storing", 0, 600)
         progress("storing", 256, 600)
@@ -126,6 +126,36 @@ def test_status_reports_progress_while_running_and_when_queued(api, client, monk
     assert running["status"] == "running"
     assert running["progress"] == {"stage": "storing", "chunks_done": 256, "chunks_total": 600}
     assert queued["progress"] == {"stage": "queued", "chunks_done": 0, "chunks_total": 0}
+
+
+def test_force_form_field_reaches_ingest(api, client, monkeypatch):
+    seen = []
+
+    def fake(file_bytes, filename, progress=None, force=False):
+        seen.append(force)
+        return {"ingested": [filename], "failed": [], "chunks": 1}
+
+    monkeypatch.setattr(api, "ingest_pdf", fake)
+
+    plain = upload(client, name="a.pdf").json()["job_id"]
+    wait_for(client, plain)
+    forced = client.post(
+        "/upload", data={"force": "true"}, files={"file": ("b.pdf", make_pdf(), "application/pdf")}
+    ).json()["job_id"]
+    wait_for(client, forced)
+
+    assert seen == [False, True]
+
+
+def test_skipped_result_is_a_successful_job(api, client, monkeypatch):
+    skipped = {"ingested": ["a.pdf"], "failed": [], "chunks": 12, "skipped": True,
+               "message": "skipped: already ingested"}
+    monkeypatch.setattr(api, "ingest_pdf", lambda b, n, progress=None, force=False: skipped)
+
+    final = wait_for(client, upload(client, name="a.pdf").json()["job_id"])
+
+    assert final["status"] == "done"
+    assert final["result"]["skipped"] is True
 
 
 def test_file_bytes_are_released_once_the_job_starts(api, client, monkeypatch):
@@ -189,7 +219,7 @@ def test_pdf_without_text_fails_the_job_with_the_loader_message(api, client, mon
 
 
 def test_value_error_in_job_is_reported_with_message(api, client, monkeypatch):
-    def boom(b, n, progress=None):
+    def boom(b, n, progress=None, force=False):
         raise ValueError("QDRANT_URL and QDRANT_API_KEY are not set.")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
@@ -201,7 +231,7 @@ def test_value_error_in_job_is_reported_with_message(api, client, monkeypatch):
 
 
 def test_unexpected_error_in_job_is_generic(api, client, monkeypatch):
-    def boom(b, n, progress=None):
+    def boom(b, n, progress=None, force=False):
         raise RuntimeError("secret internal detail")
 
     monkeypatch.setattr(api, "ingest_pdf", boom)
@@ -215,7 +245,7 @@ def test_unexpected_error_in_job_is_generic(api, client, monkeypatch):
 def test_a_failed_job_does_not_block_the_next_one(api, client, monkeypatch):
     calls = []
 
-    def flaky(b, n, progress=None):
+    def flaky(b, n, progress=None, force=False):
         calls.append(n)
         if n == "a.pdf":
             raise RuntimeError("x")
@@ -236,7 +266,7 @@ def test_jobs_run_one_at_a_time_in_order(api, client, monkeypatch):
     order = []
     running = []
 
-    def fake(b, n, progress=None):
+    def fake(b, n, progress=None, force=False):
         running.append(n)
         assert len(running) == 1, "two jobs ran at once"
         release.wait(timeout=10)

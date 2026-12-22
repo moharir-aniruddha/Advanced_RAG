@@ -47,8 +47,14 @@ def upload_status():
                 st.info(f"{job['name']}: {stage}...")
             return
         if status == "done":
-            chunks = (body.get("result") or {}).get("chunks", 0)
-            st.session_state.upload_notice = ("success", f"{chunks} chunks stored ({job['name']})")
+            result = body.get("result") or {}
+            chunks = result.get("chunks", 0)
+            if result.get("skipped"):
+                st.session_state.upload_notice = (
+                    "success", f"{job['name']} is already ingested, skipped ({chunks} chunks stored)"
+                )
+            else:
+                st.session_state.upload_notice = ("success", f"{chunks} chunks stored ({job['name']})")
         else:
             st.session_state.upload_notice = (
                 "error", f"Upload failed: {body.get('error') or 'unknown error'}"
