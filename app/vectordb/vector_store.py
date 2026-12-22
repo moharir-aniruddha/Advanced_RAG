@@ -9,6 +9,7 @@ from app.config import (
     QDRANT_URL,
     QDRANT_API_KEY,
     QDRANT_COLLECTION,
+    QDRANT_TIMEOUT,
     VECTOR_TOP_K,
     BM25_TOP_K,
     FUSION_TOP_K,
@@ -17,7 +18,7 @@ from app.embeddings.embedding_model import get_embedding_model
 from app.observability.logger import logger
 
 SPARSE_MODEL_NAME = "Qdrant/bm25"
-UPSERT_BATCH_SIZE = 64
+UPSERT_BATCH_SIZE = 32
 SCROLL_BATCH_SIZE = 256
 
 
@@ -38,7 +39,9 @@ class VectorStoreManager:
                     "QDRANT_URL and QDRANT_API_KEY are not set. Add them to your "
                     ".env file (see .env.example) before using the vector store."
                 )
-            cls._client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
+            cls._client = QdrantClient(
+                url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=QDRANT_TIMEOUT
+            )
         return cls._client
 
     @classmethod
@@ -78,20 +81,28 @@ class VectorStoreManager:
             },
         )
 
-        try:
-            client.create_payload_index(
-                collection_name=QDRANT_COLLECTION,
-                field_name="source",
-                field_schema=models.PayloadSchemaType.KEYWORD,
-            )
-        except Exception as e:
-            logger.warning(f"VectorStoreManager: could not create payload index on 'source': {e}")
+        for field in ("source", "ingest_token"):
+            try:
+                client.create_payload_index(
+                    collection_name=QDRANT_COLLECTION,
+                    field_name=field,
+                    field_schema=models.PayloadSchemaType.KEYWORD,
+                )
+            except Exception as e:
+                logger.warning(f"VectorStoreManager: could not create payload index on '{field}': {e}")
 
     @classmethod
     def upsert_chunks(cls, chunks) -> int:
-        """Embeds and stores chunks, grouped by source. Each source's old
-        chunks are deleted first, so re-ingesting a URL replaces rather than
-        duplicates its content."""
+        """Embeds and stores chunks, grouped by source, replacing each source's
+        previous version without ever leaving it deleted or half-replaced:
+
+        1. embed everything (nothing is written yet, so a failure here changes
+           nothing);
+        2. upsert the new points under fresh ids tagged with an ingest_token;
+        3. only then delete that source's points from earlier ingests.
+
+        If step 2 fails, the partial new points are removed and the old
+        version is still intact."""
         if not chunks:
             return 0
 
@@ -105,41 +116,73 @@ class VectorStoreManager:
 
         total_upserted = 0
         for source, source_chunks in by_source.items():
-            cls.delete_source(source)
+            total_upserted += cls._replace_source(client, source, source_chunks)
 
-            texts = [chunk.page_content for chunk in source_chunks]
-            dense_vectors = cls._dense().embed_documents(texts)
-            sparse_embeddings = list(cls._sparse().embed(texts))
+        return total_upserted
 
-            points = []
-            for chunk_index, (chunk, dense_vec, sparse_emb) in enumerate(
-                zip(source_chunks, dense_vectors, sparse_embeddings)
-            ):
-                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{chunk_index}"))
-                payload = {
-                    **chunk.metadata,
-                    "source": source,
-                    "chunk_index": chunk_index,
-                    "text": chunk.page_content,
-                }
-                points.append(
-                    models.PointStruct(
-                        id=point_id,
-                        vector={
-                            "dense": dense_vec,
-                            "bm25": cls._to_sparse_vector(sparse_emb),
-                        },
-                        payload=payload,
-                    )
+    @classmethod
+    def _replace_source(cls, client, source, source_chunks) -> int:
+        ingest_token = uuid.uuid4().hex
+
+        texts = [chunk.page_content for chunk in source_chunks]
+        dense_vectors = cls._dense().embed_documents(texts)
+        sparse_embeddings = list(cls._sparse().embed(texts))
+
+        points = []
+        for chunk_index, (chunk, dense_vec, sparse_emb) in enumerate(
+            zip(source_chunks, dense_vectors, sparse_embeddings)
+        ):
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{ingest_token}#{chunk_index}"))
+            payload = {
+                **chunk.metadata,
+                "source": source,
+                "chunk_index": chunk_index,
+                "ingest_token": ingest_token,
+                "text": chunk.page_content,
+            }
+            points.append(
+                models.PointStruct(
+                    id=point_id,
+                    vector={
+                        "dense": dense_vec,
+                        "bm25": cls._to_sparse_vector(sparse_emb),
+                    },
+                    payload=payload,
                 )
+            )
 
+        try:
             for batch_start in range(0, len(points), UPSERT_BATCH_SIZE):
                 batch = points[batch_start:batch_start + UPSERT_BATCH_SIZE]
                 client.upsert(collection_name=QDRANT_COLLECTION, points=batch, wait=True)
+        except Exception:
+            cls._remove_points(client, source, ingest_token=ingest_token, rollback=True)
+            raise
 
-            total_upserted += len(points)
+        # Commit: the new version is fully stored, so the old one can go. Not
+        # rolled back on failure -- the delete may have been applied server-side.
+        cls._remove_points(client, source, ingest_token=ingest_token, rollback=False)
+        return len(points)
 
-        return total_upserted
+    @classmethod
+    def _remove_points(cls, client, source, ingest_token, rollback):
+        """rollback=True removes this ingest's partial points (best effort, so
+        the original error is the one that surfaces); rollback=False removes
+        the source's points from every other ingest."""
+        source_match = models.FieldCondition(key="source", match=models.MatchValue(value=source))
+        token_match = models.FieldCondition(key="ingest_token", match=models.MatchValue(value=ingest_token))
+        flt = models.Filter(must=[source_match, token_match]) if rollback else \
+            models.Filter(must=[source_match], must_not=[token_match])
+        try:
+            client.delete(
+                collection_name=QDRANT_COLLECTION,
+                points_selector=models.FilterSelector(filter=flt),
+                wait=True,
+            )
+        except Exception as e:
+            if not rollback:
+                raise
+            logger.error(f"VectorStoreManager: could not roll back partial ingest of '{source}': {e}")
 
     @classmethod
     def delete_source(cls, source):
