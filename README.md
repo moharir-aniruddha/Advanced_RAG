@@ -447,6 +447,49 @@ advanced_rag/
 
 ---
 
+# ⚡ Performance Notes (measured)
+
+Measured on one machine (8 logical cores, CPU only, no GPU) with one PDF: a 569-page, 6.8 MB book (552 pages with text, 3,258 chunks at the default 500/100 chunking), Qdrant Cloud in `ap-northeast-2`, writing to a scratch collection. Run 1 is cold (models loading), run 2 is steady state. Run-to-run variation is large (the same dense-embedding stage took 295 s and 349 s before, and 178 s and 152 s after), so treat differences under about 15% as noise.
+
+| Stage (seconds) | Before: torch, REST, batch 64 (run 1 / run 2) | After: ONNX, gRPC, batch 32 (run 1 / run 2) |
+|---|---|---|
+| Text extraction (pypdf) | 27.0 / 24.8 | 23.9 / 22.1 |
+| Cleaning + chunking | 0.5 / 0.4 | 0.4 / 0.4 |
+| Dense embedding | 295.1 / 349.0 | 178.1 / 152.0 |
+| Sparse BM25 | 0.5 / 1.2 | 1.2 / 0.6 |
+| Qdrant upserts | 15.2 / 17.9 | 15.6 / 21.9 |
+| **Total (stages run one after another)** | **340.3 / 395.6** | **221.9 / 197.8** |
+
+Through the real API (`POST /upload`, then polling `GET /upload/{job_id}`):
+
+| Upload | Time |
+|---|---|
+| First upload, cold cache | 183.8 s (3,258 chunks, matching the count in Qdrant) |
+| Same file again | 1.2 s (skipped: already ingested) |
+| Same file with `force`, warm cache | 40.0 s (about 21 s extraction, about 17 s storing) |
+
+What the numbers say:
+
+- Almost all of the improvement comes from the ONNX embedding backend. Dense embedding is still the largest stage on a first upload (about 77-80%).
+- gRPC and the overlapped embed/upload pipeline gave **no measurable speed-up** here: upserts were only about 7-11% of the total, and the overlapped path (191.4 s and 173.5 s) was within noise of the sequential one (196.5 s and 174.7 s). They are kept for the safer replace order and the timeout fix, and for slower links.
+- Text extraction (single-threaded pypdf, about 22-24 s) is now the largest cost when the embeddings come from the cache.
+
+### Embedding backend
+
+`EMBEDDING_BACKEND` selects the engine for the same model, `BAAI/bge-small-en`: `onnx` (default, via fastembed) or `torch` (the original path, kept for rollback). On 1,000 real chunks the two backends agreed with a minimum cosine similarity of 0.999999, and a brute-force top-5 search returned the same five chunks for 20 of 20 test queries (the same order for 18 of 20). Re-run the check with `python -m scripts.check_embedding_parity path/to/file.pdf`.
+
+### Embedding cache
+
+Dense vectors are cached in a local SQLite file, `.cache/embeddings.sqlite` (git-ignored), keyed by a hash of the model name, the backend and the exact text that is embedded (including the `Document: ...` context header). Re-ingesting text that was embedded before costs no embedding. There is no size limit or eviction; delete the `.cache/` folder to clear it. Settings: `EMBEDDING_CACHE_ENABLED` (default `true`) and `EMBEDDING_CACHE_PATH`.
+
+### Skip rule for PDF uploads
+
+Every stored chunk carries `doc_id` (sha256 of the file) and `ingest_config_hash` (chunk size, overlap, context header version, embedding model and backend, and the PDF loader version). If a file with the same name, the same `doc_id` and the same config hash is already stored, the upload is skipped (`skipped: already ingested`) before any extraction or embedding. Changing any of those settings makes the next upload re-ingest. Pass `force=true` (a form field on `/upload`, or `ingest_pdf(..., force=True)`) to bypass the skip. Documents ingested before this rule existed have no hash and are re-ingested once.
+
+A re-ingest never leaves a document deleted or half-replaced: the new version is stored under fresh point ids first, and the old version is removed only after that succeeds. If anything fails, the partial new points are removed and the old document stays as it was.
+
+---
+
 # ⚠️ Known Limitations
 
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
@@ -454,6 +497,9 @@ advanced_rag/
 - **Relevance threshold not tuned** — `MIN_RELEVANCE_SCORE` is a fixed value, not tuned or validated against any labelled relevance dataset.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
 - **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
+- **Embedding cache never shrinks** — the SQLite cache under `.cache/` has no size limit or eviction.
+- **Extraction is single-threaded** — pypdf text extraction took about 22-27 s for the 569-page test PDF and is not parallelised.
+- **Upload jobs are in memory** — a server restart loses queued and running uploads, and job status only works with a single API process.
 - **No test suite / CI** — `scripts/smoke_test.py` is a manual script, not automated tests.
 
 ---
