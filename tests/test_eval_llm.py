@@ -232,3 +232,21 @@ def test_ledger_file_is_valid_json(tmp_path):
     gw.complete("p")
     data = json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))
     assert data["days"]["2026-01-01"] == {"requests": 1, "tokens": 100}
+
+
+def test_structured_method_is_passed_to_the_model_and_is_part_of_the_cache_key(tmp_path):
+    seen = []
+
+    class Inner(FakeInner):
+        def with_structured_output(self, schema, include_raw=False, **kw):
+            seen.append(kw.get("method"))
+            return super().with_structured_output(schema, include_raw=include_raw)
+
+    ledger = Ledger(tmp_path / "ledger.json", "m", 100, 10**6, today=lambda: "2026-01-01")
+    gw = Gateway(Inner({"queries": ["a"]}, {"queries": ["b"]}), "m", ledger, RateLimiter(1000, 10**9),
+                 tmp_path / "cache", sleep=lambda s: None, clock=iter(range(0, 10**6)).__next__)
+    model = CachedLLM(gw)
+    assert model.with_structured_output(Shape, method="json_schema").invoke("p").queries == ["a"]
+    assert model.with_structured_output(Shape).invoke("p").queries == ["b"]  # other mode: not a cache hit
+    assert seen == ["json_schema", None]
+    assert model.with_structured_output(Shape, method="json_schema").invoke("p").queries == ["a"]  # cached

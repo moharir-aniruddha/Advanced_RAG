@@ -3,6 +3,7 @@ from typing import List
 
 from pydantic import BaseModel, Field
 
+from app.config import REWRITER_STRUCTURED_METHOD
 from app.observability.logger import logger
 
 MAX_SUB_QUERIES = 3
@@ -22,9 +23,11 @@ class SubQueries(BaseModel):
 
 class QueryRewriter:
 
-    def __init__(self, llm):
+    def __init__(self, llm, structured_method=None):
         self.llm = llm
-        self.structured_llm = llm.with_structured_output(SubQueries)
+        method = REWRITER_STRUCTURED_METHOD if structured_method is None else structured_method
+        kwargs = {"method": method} if method else {}
+        self.structured_llm = llm.with_structured_output(SubQueries, **kwargs)
 
     def rewrite(self, query: str, chat_history: str, hints=None) -> List[str]:
         """

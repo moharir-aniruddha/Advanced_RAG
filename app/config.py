@@ -43,6 +43,10 @@ MIN_RELEVANCE_SCORE = 5.0
 # results are trusted and the query rewriter is NOT called. Below it (or for a follow-up that
 # depends on the chat), the rewriter writes better queries. Keep it >= MIN_RELEVANCE_SCORE.
 REWRITE_SKIP_SCORE = 5.0
+# How the query rewriter asks the model for structured output. gpt-oss on Groq does not
+# reliably call a tool ("Tool choice is required, but model did not call a tool"), so the
+# default is JSON-schema mode. Set to an empty string to use the library default.
+REWRITER_STRUCTURED_METHOD = os.getenv("REWRITER_STRUCTURED_METHOD", "json_schema").strip()
 
 MAX_URLS_PER_REQUEST = 10
 MAX_PAGE_BYTES = 5_000_000

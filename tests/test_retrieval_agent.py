@@ -174,7 +174,8 @@ class CapturingLLM:
     def __init__(self, queries=None, error=None):
         self.prompts, self.queries, self.error = [], queries or ["a b c"], error
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
+        self.method = kwargs.get("method")
         outer = self
 
         class View:
@@ -205,3 +206,15 @@ def test_rewriter_dedupes_limits_and_falls_back():
     assert QueryRewriter(CapturingLLM(["a", "a", " ", "b", "c", "d"])).rewrite("q", "") == ["a", "b", "c"]
     assert QueryRewriter(CapturingLLM([" "])).rewrite("q", "") == ["q"]
     assert QueryRewriter(CapturingLLM(error=ValueError("x"))).rewrite("q", "") == ["q"]
+
+
+def test_rewriter_asks_for_json_schema_output_by_default_and_can_be_changed():
+    llm = CapturingLLM()
+    QueryRewriter(llm)
+    assert llm.method == "json_schema"
+    other = CapturingLLM()
+    QueryRewriter(other, structured_method="function_calling")
+    assert other.method == "function_calling"
+    plain = CapturingLLM()
+    QueryRewriter(plain, structured_method="")
+    assert plain.method is None

@@ -155,12 +155,15 @@ class Gateway:
         self.calls = []   # one entry per finished complete(): {"schema", "cached", "elapsed_ms", "tokens"}
         self.errors = []  # non-quota failures (these may be swallowed by the caller, so we keep them)
 
-    def key(self, prompt, schema):
+    def key(self, prompt, schema, method=None):
         kind = schema.__name__ if schema else "text"
+        method = method or self.structured_method
+        if schema is not None and method:
+            kind += f"|{method}"  # a different output mode can give a different answer
         return hashlib.sha256(f"{self.model}\n0\n{kind}\n{prompt}".encode("utf-8")).hexdigest()
 
-    def complete(self, prompt, schema=None, cacheable=lambda value: True):
-        key = self.key(prompt, schema)
+    def complete(self, prompt, schema=None, cacheable=lambda value: True, method=None):
+        key = self.key(prompt, schema, method)
         path = self.cache_dir / f"{key}.json"
         if path.exists():
             rec = json.loads(path.read_text(encoding="utf-8"))
@@ -174,7 +177,7 @@ class Gateway:
             self.limiter.wait(est)
             start = self.clock()
             try:
-                value, tokens = self._call(prompt, schema)
+                value, tokens = self._call(prompt, schema, method)
             except QuotaStop:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -196,13 +199,14 @@ class Gateway:
             return CallResult(value, False, elapsed_ms, tokens)
         raise QuotaStop(f"rate limit persisted after {self.max_attempts} attempts for {self.model}", self.model)
 
-    def _call(self, prompt, schema):
+    def _call(self, prompt, schema, method=None):
         if schema is None:
             msg = self.inner.invoke(prompt)
             usage = getattr(msg, "usage_metadata", None) or {}
             tokens = usage.get("total_tokens") or estimate_tokens(prompt) + estimate_tokens(msg.content or "")
             return msg.content, int(tokens)
-        kwargs = {"method": self.structured_method} if self.structured_method else {}
+        method = method or self.structured_method
+        kwargs = {"method": method} if method else {}
         out = self.inner.with_structured_output(schema, include_raw=True, **kwargs).invoke(prompt)
         parsed = out.get("parsed")
         raw = out.get("raw")
@@ -232,11 +236,11 @@ class _Message:
 
 
 class _StructuredView:
-    def __init__(self, gateway, schema, cacheable):
-        self.gateway, self.schema, self.cacheable = gateway, schema, cacheable
+    def __init__(self, gateway, schema, cacheable, method=None):
+        self.gateway, self.schema, self.cacheable, self.method = gateway, schema, cacheable, method
 
     def invoke(self, prompt, *args, **kwargs):
-        return self.gateway.complete(prompt, self.schema, self.cacheable).value
+        return self.gateway.complete(prompt, self.schema, self.cacheable, self.method).value
 
 
 class CachedLLM:
@@ -250,7 +254,7 @@ class CachedLLM:
         return _Message(self.gateway.complete(prompt).value)
 
     def with_structured_output(self, schema, **kwargs):
-        return _StructuredView(self.gateway, schema, self.cacheable)
+        return _StructuredView(self.gateway, schema, self.cacheable, kwargs.get("method"))
 
 
 class GatewayJudgeClient:
