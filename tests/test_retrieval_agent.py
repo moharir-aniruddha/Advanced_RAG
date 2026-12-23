@@ -6,6 +6,13 @@ from app.agents import retrieval_agent as agent_module
 from app.agents.retrieval_agent import RetrievalAgent, looks_like_follow_up
 from app.query_transform.query_rewriter import QueryRewriter
 
+@pytest.fixture(autouse=True)
+def fixed_thresholds(monkeypatch):
+    """The tests pick scores around fixed thresholds, so they must not follow the tuned live config."""
+    monkeypatch.setattr(agent_module, "MIN_RELEVANCE_SCORE", 5.0)
+    monkeypatch.setattr(agent_module, "REWRITE_SKIP_SCORE", 5.0)
+
+
 HISTORY = "User: what is recall?\nAssistant: Recall is the share of relevant documents found.\n"
 
 

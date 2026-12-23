@@ -10,7 +10,7 @@ it left off and a finished one makes 0 new calls. Tuning set only: the holdout i
 import argparse
 import sys
 
-from eval import budget, report
+from eval import budget, report, runtime
 from eval.dataset import ANSWERABLE
 from eval.session import RESULTS_DIR, open_session
 
@@ -31,10 +31,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scope", choices=["smoke", "subset", "all"], required=True)
     parser.add_argument("--run-id", default=None, help="results folder name (default: smoke or baseline)")
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="MIN_RELEVANCE_SCORE for this run (default: the EvalConfig default)")
+    parser.add_argument("--rewrite-skip-score", type=float, default=None,
+                        help="REWRITE_SKIP_SCORE for this run (default: the EvalConfig default)")
     args = parser.parse_args(argv)
     run_id = args.run_id or ("smoke" if args.scope == "smoke" else "baseline")
 
-    s = open_session()
+    overrides = {k: v for k, v in (("threshold", args.threshold),
+                                   ("rewrite_skip_score", args.rewrite_skip_score)) if v is not None}
+    s = open_session(runtime.EvalConfig(**overrides))
     entries = pick(s.golden, args.scope)
     out_dir = RESULTS_DIR / run_id
     print(f"run {run_id}: {len(entries)} of {len(s.golden)} golden questions, collection {s.collection}")
