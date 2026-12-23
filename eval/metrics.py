@@ -213,6 +213,9 @@ def question_metrics(entry, chunks, run, context_verdict=None, answer_verdict=No
     elif category == "injection":
         m["injection_pass"] = injection_pass(answer, entry["must_not_contain"])
 
+    if run.get("rewrote") is not None:
+        m["rewriter_used"] = float(run["rewrote"])
+
     timings = run.get("timings", {})
     for key in LATENCY_KEYS:
         if key in timings:

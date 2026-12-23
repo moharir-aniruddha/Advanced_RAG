@@ -136,7 +136,8 @@ def run_question(entry, generator, pages, app_gateway, judge=None):
         for c, (doc, _s) in zip(chunks, sent)
     ]
     timings = _llm_timings(app_gateway, calls_before, result["timings"], retrieval["timings"])
-    run = {"answer": result["answer"], "citations": result["citations"], "timings": timings}
+    run = {"answer": result["answer"], "citations": result["citations"], "timings": timings,
+           "rewrote": retrieval.get("rewrote")}
 
     context_outcome = answer_outcome = None
     judge_errors = []

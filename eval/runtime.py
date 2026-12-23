@@ -25,6 +25,7 @@ class EvalConfig:
     header: bool = True
     top_k: int = 10
     threshold: float = 5.0
+    rewrite_skip_score: float = 5.0
     retrieval_mode: str = "hybrid"
     embedding_backend: str = "onnx"
 
@@ -80,13 +81,14 @@ def live_config():
         header=True,  # the chunker always prepends the header (CONTEXT_HEADER_VERSION)
         top_k=app_config.FINAL_TOP_K,
         threshold=app_config.MIN_RELEVANCE_SCORE,
+        rewrite_skip_score=app_config.REWRITE_SKIP_SCORE,
         retrieval_mode="hybrid",
         embedding_backend=app_config.EMBEDDING_BACKEND,
     )
 
 
 def apply_query_time(cfg):
-    """Applies top_k and threshold to the app's modules; other fields must equal the live app's."""
+    """Applies top_k, threshold and rewrite_skip_score to the app's modules; other fields must equal the live app's."""
     live = live_config()
     for field in ("chunk_size", "chunk_overlap", "header", "retrieval_mode", "embedding_backend"):
         if getattr(cfg, field) != getattr(live, field):
@@ -97,5 +99,11 @@ def apply_query_time(cfg):
     import app.agents.retrieval_agent as retrieval_agent
     import app.reranking.reranker as reranker
 
+    if cfg.rewrite_skip_score < cfg.threshold:
+        raise ConfigNotSupported(
+            f"rewrite_skip_score ({cfg.rewrite_skip_score}) must be >= threshold ({cfg.threshold}); "
+            "otherwise a search that is trusted would still be refused without ever trying the rewriter"
+        )
     reranker.FINAL_TOP_K = cfg.top_k
     retrieval_agent.MIN_RELEVANCE_SCORE = cfg.threshold
+    retrieval_agent.REWRITE_SKIP_SCORE = cfg.rewrite_skip_score

@@ -39,6 +39,10 @@ FUSION_TOP_K = 20
 FINAL_TOP_K = 10
 
 MIN_RELEVANCE_SCORE = 5.0
+# The first search uses the user's exact words. If its best rerank score is at least this, the
+# results are trusted and the query rewriter is NOT called. Below it (or for a follow-up that
+# depends on the chat), the rewriter writes better queries. Keep it >= MIN_RELEVANCE_SCORE.
+REWRITE_SKIP_SCORE = 5.0
 
 MAX_URLS_PER_REQUEST = 10
 MAX_PAGE_BYTES = 5_000_000

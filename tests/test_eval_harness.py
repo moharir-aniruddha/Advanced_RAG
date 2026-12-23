@@ -286,3 +286,25 @@ def test_importing_the_eval_entry_points_does_not_load_the_app_config():
             "assert 'app.config' not in sys.modules, 'app.config was imported too early'")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_rewriter_used_is_recorded_when_the_pipeline_reports_it():
+    gw = FakeGateway()
+    gen = FakeGenerator(gw)
+    original = gen.generate_response
+
+    def with_flag(query, session_id="x"):
+        out = original(query, session_id)
+        gen.retrieval_agent.last["rewrote"] = False
+        return out
+    gen.generate_response = with_flag
+    assert run_question(ENTRY, gen, PAGES, gw, FakeJudge()).metrics["rewriter_used"] == 0.0
+    # an older agent that does not report it simply has no such metric
+    assert "rewriter_used" not in run_question(ENTRY, FakeGenerator(FakeGateway()), PAGES, FakeGateway(), FakeJudge()).metrics
+
+
+def test_rewrite_skip_score_must_not_be_below_the_refusal_threshold(monkeypatch):
+    live = runtime.EvalConfig()
+    monkeypatch.setattr(runtime, "live_config", lambda: live)
+    with pytest.raises(runtime.ConfigNotSupported, match="rewrite_skip_score"):
+        runtime.apply_query_time(runtime.EvalConfig(threshold=5.0, rewrite_skip_score=3.0))

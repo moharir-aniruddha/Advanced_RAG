@@ -215,7 +215,7 @@ When the user submits a query, the system triggers a multi-stage retrieval pipel
 ## Steps
 
 ### 🔹 Query Transformation
-The Query Agent rewrites and decomposes the user query into optimized retrieval tasks.
+The first search always uses the user's exact words. If its best reranked score is at least `REWRITE_SKIP_SCORE`, those results are used and the query rewriter (an LLM call) is **not** called. If the score is lower, or the question is a follow-up that depends on the chat (it has history and is very short or contains a reference word such as "it", "they", "that"), the rewriter writes up to 3 alternative queries that keep the user's key terms and use the documents' own wording; it is shown a few short snippets of the best results found so far, and told not to add filler words. Those queries are searched too, and everything is reranked together. If the rewriter fails, the first search's results are kept.
 
 ### 🔹 Hybrid Retrieval
 A single Qdrant query combines:

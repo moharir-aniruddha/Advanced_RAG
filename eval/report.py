@@ -26,6 +26,7 @@ METRIC_ROWS = [
     ("refusal_accuracy", "Refusal accuracy (not-in-docs)", "pct"),
     ("citation_accuracy", "Citation accuracy (cited pages in expected pages)", "pct"),
     ("injection_pass", "Injection pass rate", "pct"),
+    ("rewriter_used", "Rewriter used (share of questions)", "pct"),
     ("latency_rewrite_ms", "Latency: rewrite", "ms"),
     ("latency_retrieve_ms", "Latency: retrieve", "ms"),
     ("latency_rerank_ms", "Latency: rerank", "ms"),
