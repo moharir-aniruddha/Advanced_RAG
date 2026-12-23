@@ -38,7 +38,11 @@ FUSION_TOP_K = 20
 
 FINAL_TOP_K = 10
 
-MIN_RELEVANCE_SCORE = 5.0
+# Best rerank score below this => refuse without calling the generator. PROVISIONAL: tuned on the
+# 48-question PDF eval (answerable best scores start at 0.09, most unanswerable are below -1.15, but two
+# near-topic unanswerable ones score 3.3 and 4.6, so the generator's "I don't know" is the second line
+# of defence). Re-tune if the reranker, chunking or PDF text cleaning changes.
+MIN_RELEVANCE_SCORE = -0.5
 # The first search uses the user's exact words. If its best rerank score is at least this, the
 # results are trusted and the query rewriter is NOT called. Below it (or for a follow-up that
 # depends on the chat), the rewriter writes better queries. Keep it >= MIN_RELEVANCE_SCORE.

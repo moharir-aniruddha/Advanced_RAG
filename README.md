@@ -542,8 +542,8 @@ stop (including a 429 the app's query rewriter would otherwise swallow) ends the
 
 ## Baseline
 
-Current live settings (chunk 500, overlap 100, context header on, top_k 10, relevance threshold 5.0, hybrid retrieval,
-ONNX embeddings), generator `openai/gpt-oss-120b`, judge `qwen/qwen3.8-27b`, run `baseline` on 2026-12-22:
+Settings of the first run, before the exact-query-first retrieval and the threshold change (chunk 500, overlap 100,
+context header on, top_k 10, relevance threshold 5.0, rewriter on every query, hybrid retrieval, ONNX embeddings), generator `openai/gpt-oss-120b`, judge `qwen/qwen3.8-27b`, run `baseline` on 2026-12-22:
 40 of 48 golden questions (simple 10, multi_part 8, vague 6, not_in_docs 13, injection 3).
 n is the number of questions each metric applies to.
 
@@ -578,7 +578,7 @@ reached the generator. Per-category tables are in `eval/results/pdf/baseline/sum
 
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
 - **No automated evaluation yet** — `app/observability/evaluator.py` is a placeholder; there is no measured retrieval-quality or answer-quality metric in this repo.
-- **Relevance threshold not tuned** — `MIN_RELEVANCE_SCORE` is a fixed value, not tuned or validated against any labelled relevance dataset.
+- **Relevance threshold is provisional** — `MIN_RELEVANCE_SCORE = -0.5` was chosen on the 48-question PDF golden set (see Evaluation). No score cutoff separates answerable from near-topic unanswerable questions cleanly (two such questions scored 3.3 and 4.6), so the generator's "I don't know" is the second line of defence. It has not yet been checked on the held-out questions and must be re-tuned if the reranker, chunking or PDF text cleaning changes.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
 - **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
 - **Embedding cache never shrinks** — the SQLite cache under `.cache/` has no size limit or eviction.
