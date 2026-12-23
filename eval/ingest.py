@@ -71,8 +71,9 @@ def main(argv=None):
     cfg = runtime.EvalConfig()
     collection = runtime.activate(cfg)          # before anything else imports the app
     live = runtime.live_config()
-    if live != cfg:
-        print(f"Live settings {live} differ from the baseline config {cfg}; refusing.")
+    differing = [f for f in runtime.INGEST_FIELDS if getattr(live, f) != getattr(cfg, f)]
+    if differing:
+        print(f"Live app settings differ from the eval config in {differing}: {live} vs {cfg}; refusing.")
         return 1
     print(f"collection: {collection}")
 

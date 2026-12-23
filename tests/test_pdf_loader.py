@@ -208,3 +208,87 @@ def test_nothing_written_to_disk(tmp_path, monkeypatch):
     PDFDocumentLoader.load_pdf(make_pdf([[body(1)]]), "report.pdf")
 
     assert list(tmp_path.iterdir()) == []
+
+
+# ---- loader v2: ligatures, running headers with a printed page number, kerning-split words ----------------
+
+class _FakePage:
+    def __init__(self, text):
+        self.text = text
+
+    def extract_text(self):
+        return self.text
+
+
+class _FakeReader:
+    def __init__(self, texts):
+        self.pages = [_FakePage(t) for t in texts]
+
+
+def test_ligatures_are_expanded_so_search_words_match():
+    lines = PDFDocumentLoader._extract_page_lines(_FakeReader(["The \ufb01rst \ufb02ow of e\ufb03cient o\ufb04ine \ufb00 \ufb05 \ufb06"]))
+    assert lines == [["The first flow of efficient offline ff st st"]]
+
+
+def distinct(n):
+    """A word that differs between pages by letters (digits would be collapsed by the header detector)."""
+    return "".join(chr(97 + int(d)) for d in str(n)) + "ify"
+
+
+def body_page(n, middle):
+    """Five lines: two distinct opening lines, the interesting middle line, two distinct closing lines."""
+    return [f"Opening {distinct(n)} alpha", f"Second {distinct(n)} beta", middle, f"Closing {distinct(n)} gamma", f"Last {distinct(n)} delta"]
+
+
+def book_pages(count=30, front=10):
+    """Front matter without headers, then pages like a printed book: even pages 'N C Title',
+    odd pages 'S.s Section N', where N is the PDF page minus `front`."""
+    pages = [body_page(n, f"Front {distinct(n)} matter.") for n in range(1, front + 1)]
+    for pdf_page in range(front + 1, front + count + 1):
+        printed = pdf_page - front
+        header = (f"{printed} 3 Indexing and search" if pdf_page % 2 == 0 else f"3.{pdf_page % 7} Section title {printed}")
+        pages.append([header, *body_page(pdf_page, f"Middle {distinct(pdf_page)} text.")])
+    return pages
+
+
+def test_running_header_with_the_printed_page_number_is_removed():
+    cleaned = PDFDocumentLoader._clean_pages(book_pages())
+    assert all(text.startswith("Opening") for text in cleaned)
+    assert "Indexing and search" not in " ".join(cleaned) and "Section title" not in " ".join(cleaned)
+
+
+def test_line_ending_in_a_number_is_kept_when_it_does_not_match_the_page_offset():
+    pages = book_pages()
+    pages[24] = ["Costs rose in the year 2009", *body_page(25, "Middle text.")]
+    cleaned = PDFDocumentLoader._clean_pages(pages)
+    assert cleaned[24].startswith("Costs rose in the year 2009")
+    assert cleaned[23].startswith("Opening")
+
+
+def test_no_header_removed_without_a_consistent_page_offset():
+    pages = [[f"Chapter {distinct(n)} notes {n * 13}", *body_page(n, "Middle text.")] for n in range(1, 21)]
+    assert all(t.startswith("Chapter") for t in PDFDocumentLoader._clean_pages(pages))
+
+
+def test_kerning_split_words_are_joined_using_the_documents_own_words():
+    pages = [body_page(n, "The Table lists a result in each Table here and the Table below") for n in range(1, 4)]
+    pages.append(body_page(4, "T able 1 shows the answer, so belo w it we look at below and below and below. "
+                              "Also T is a variable and T he end"))
+    text = PDFDocumentLoader._clean_pages(pages)[3]
+    assert "Table 1 shows" in text and "so below it" in text
+    assert "T is a variable" in text            # 'Tis' does not occur in the document: left alone
+    assert "The end" in text                    # 'The' occurs in the document: joined
+
+
+def test_split_repair_never_glues_real_short_words():
+    middle = "run it to see an end of the cat in it, and run it to see an end"
+    pages = [body_page(n, middle) for n in range(1, 5)]
+    assert middle in PDFDocumentLoader._clean_pages(pages)[0]
+
+
+def test_rare_fragment_is_only_joined_when_it_is_rare_and_the_joined_word_is_common():
+    pages = [body_page(n, "We rank each document, then rank again, and rank the final list.") for n in range(1, 4)]
+    pages.append(body_page(4, "Please rank them. Also ran k them, ran km zz."))
+    text = PDFDocumentLoader._clean_pages(pages)[3]
+    assert "Also rank them" in text   # 'ran' is rare (1 use), 'rank' is common (4 uses)
+    assert "ran km zz" in text         # 'rankm' is not a word of the document

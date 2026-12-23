@@ -9,8 +9,8 @@
       {
         "page": 40,
         "text": "using AND operators tends to produce high precision but low recall searches",
-        "start": 3244,
-        "end": 3319
+        "start": 3185,
+        "end": 3260
       }
     ],
     "expected_pages": [
@@ -30,8 +30,8 @@
       {
         "page": 48,
         "text": "the various uses of the apostrophe for possession and contractions",
-        "start": 966,
-        "end": 1032
+        "start": 924,
+        "end": 990
       }
     ],
     "expected_pages": [
@@ -51,8 +51,8 @@
       {
         "page": 88,
         "text": "Such algorithms are especially applicable to searches on the names of people.",
-        "start": 1394,
-        "end": 1471
+        "start": 1375,
+        "end": 1452
       }
     ],
     "expected_pages": [
@@ -72,8 +72,8 @@
       {
         "page": 100,
         "text": "16 or 64 MB are good sizes",
-        "start": 1560,
-        "end": 1586
+        "start": 1530,
+        "end": 1556
       }
     ],
     "expected_pages": [
@@ -93,8 +93,8 @@
       {
         "page": 112,
         "text": "Case folding, stemming, and stop word elimination are forms of lossy",
-        "start": 1571,
-        "end": 1639
+        "start": 1506,
+        "end": 1574
       }
     ],
     "expected_pages": [
@@ -114,14 +114,14 @@
       {
         "page": 116,
         "text": "We allocate 20 bytes for the term itself",
-        "start": 1174,
-        "end": 1214
+        "start": 1145,
+        "end": 1185
       },
       {
         "page": 116,
         "text": "length of a term in English is about eight characters",
-        "start": 1745,
-        "end": 1798
+        "start": 1716,
+        "end": 1769
       }
     ],
     "expected_pages": [
@@ -141,14 +141,14 @@
       {
         "page": 146,
         "text": "simply because one is much longer than the other",
-        "start": 739,
-        "end": 787
+        "start": 698,
+        "end": 746
       },
       {
         "page": 146,
         "text": "compute the cosine similarity of their vector representations",
-        "start": 1065,
-        "end": 1126
+        "start": 1023,
+        "end": 1084
       }
     ],
     "expected_pages": [
@@ -168,14 +168,14 @@
       {
         "page": 166,
         "text": "In cluster pruning we have a preprocessing step during which we cluster the",
-        "start": 898,
-        "end": 973
+        "start": 862,
+        "end": 937
       },
       {
         "page": 166,
         "text": "The use of randomly chosen leaders for clustering is fast",
-        "start": 1855,
-        "end": 1912
+        "start": 1821,
+        "end": 1878
       }
     ],
     "expected_pages": [
@@ -195,14 +195,14 @@
       {
         "page": 178,
         "text": "have one or more development test collections",
-        "start": 642,
-        "end": 687
+        "start": 607,
+        "end": 652
       },
       {
         "page": 178,
         "text": "as an unbiased estimate of performance",
-        "start": 899,
-        "end": 937
+        "start": 864,
+        "end": 902
       }
     ],
     "expected_pages": [
@@ -222,14 +222,14 @@
       {
         "page": 180,
         "text": "the data is extremely skewed",
-        "start": 1550,
-        "end": 1578
+        "start": 1504,
+        "end": 1532
       },
       {
         "page": 180,
         "text": "by simply deeming all documents nonrelevant to all queries",
-        "start": 1715,
-        "end": 1773
+        "start": 1669,
+        "end": 1727
       }
     ],
     "expected_pages": [
@@ -249,8 +249,8 @@
       {
         "page": 454,
         "text": "spammers now invest considerable effort in subverting it",
-        "start": 1600,
-        "end": 1656
+        "start": 1558,
+        "end": 1614
       }
     ],
     "expected_pages": [
@@ -270,8 +270,8 @@
       {
         "page": 470,
         "text": "requires fetching several hundred pages each second",
-        "start": 707,
-        "end": 758
+        "start": 690,
+        "end": 741
       }
     ],
     "expected_pages": [
@@ -291,14 +291,14 @@
       {
         "page": 62,
         "text": "use √ P evenly-spaced skip pointers",
-        "start": 1408,
-        "end": 1443
+        "start": 1349,
+        "end": 1384
       },
       {
         "page": 66,
         "text": "a positional index is most commonly employed",
-        "start": 529,
-        "end": 573
+        "start": 483,
+        "end": 527
       }
     ],
     "expected_pages": [
@@ -319,14 +319,14 @@
       {
         "page": 144,
         "text": "highest when t occurs many times within a small number of documents",
-        "start": 455,
-        "end": 522
+        "start": 417,
+        "end": 484
       },
       {
         "page": 146,
         "text": "To compensate for the effect of document length",
-        "start": 930,
-        "end": 977
+        "start": 889,
+        "end": 936
       }
     ],
     "expected_pages": [
@@ -347,14 +347,14 @@
       {
         "page": 284,
         "text": "is a weight that indicates the relative frequency of c",
-        "start": 328,
-        "end": 382
+        "start": 288,
+        "end": 342
       },
       {
         "page": 296,
         "text": "Feature selection serves two main purposes.",
-        "start": 1075,
-        "end": 1118
+        "start": 1050,
+        "end": 1093
       }
     ],
     "expected_pages": [
@@ -375,14 +375,14 @@
       {
         "page": 318,
         "text": "Thus, the boundaries of class regions in Rocchio",
-        "start": 742,
-        "end": 790
+        "start": 717,
+        "end": 765
       },
       {
         "page": 322,
         "text": "For 1NN we assign each document to the class of its closest neighbor.",
-        "start": 373,
-        "end": 442
+        "start": 347,
+        "end": 416
       }
     ],
     "expected_pages": [
@@ -403,14 +403,14 @@
       {
         "page": 386,
         "text": "reassigning documents to the cluster with the closest centroid",
-        "start": 908,
-        "end": 970
+        "start": 892,
+        "end": 954
       },
       {
         "page": 422,
         "text": "a single document is unlikely to be representative of all documents in a cluster",
-        "start": 1387,
-        "end": 1467
+        "start": 1364,
+        "end": 1444
       }
     ],
     "expected_pages": [
@@ -431,14 +431,14 @@
       {
         "page": 470,
         "text": "Only one connection should be open to any given host at a time.",
-        "start": 1084,
-        "end": 1147
+        "start": 1067,
+        "end": 1130
       },
       {
         "page": 480,
         "text": "Typical connectivity queries are which URLs link to a given URL?",
-        "start": 1156,
-        "end": 1220
+        "start": 1127,
+        "end": 1191
       }
     ],
     "expected_pages": [
@@ -459,14 +459,14 @@
       {
         "page": 462,
         "text": "document random walk sampling",
-        "start": 1274,
-        "end": 1303
+        "start": 1233,
+        "end": 1262
       },
       {
         "page": 464,
         "text": "we apply a 64-bit hash to each shingle from each document",
-        "start": 401,
-        "end": 458
+        "start": 363,
+        "end": 420
       }
     ],
     "expected_pages": [
@@ -487,14 +487,14 @@
       {
         "page": 116,
         "text": "average length of a term in English is about eight characters",
-        "start": 1737,
-        "end": 1798
+        "start": 1708,
+        "end": 1769
       },
       {
         "page": 124,
         "text": "within a factor of 2 of what we claimed to be the optimal encoding length",
-        "start": 1606,
-        "end": 1679
+        "start": 1578,
+        "end": 1651
       }
     ],
     "expected_pages": [
@@ -515,14 +515,14 @@
       {
         "page": 222,
         "text": "that is, there is no nesting of",
-        "start": 1033,
-        "end": 1064
+        "start": 1006,
+        "end": 1037
       },
       {
         "page": 226,
         "text": "should we return the scene, the act or the entire play",
-        "start": 1107,
-        "end": 1161
+        "start": 1072,
+        "end": 1126
       }
     ],
     "expected_pages": [
@@ -543,14 +543,14 @@
       {
         "page": 76,
         "text": "Wildcard queries are used in any of the following situations",
-        "start": 1154,
-        "end": 1214
+        "start": 1132,
+        "end": 1192
       },
       {
         "page": 77,
         "text": "A query such as mon* is known as a trailing wildcard query",
-        "start": 663,
-        "end": 721
+        "start": 622,
+        "end": 680
       }
     ],
     "expected_pages": [
@@ -571,8 +571,8 @@
       {
         "page": 490,
         "text": "We call this value π (v) the PageRank of v",
-        "start": 1179,
-        "end": 1221
+        "start": 1163,
+        "end": 1205
       }
     ],
     "expected_pages": [
@@ -592,8 +592,8 @@
       {
         "page": 268,
         "text": "The Language Modeling approach thus attempts to model the query generation",
-        "start": 522,
-        "end": 596
+        "start": 487,
+        "end": 561
       }
     ],
     "expected_pages": [
@@ -613,8 +613,8 @@
       {
         "page": 246,
         "text": "This is the basis of the Probability Ranking Principle (PRP)",
-        "start": 1091,
-        "end": 1151
+        "start": 1048,
+        "end": 1108
       }
     ],
     "expected_pages": [
@@ -634,8 +634,8 @@
       {
         "page": 438,
         "text": "This process is known as latent semantic indexing",
-        "start": 167,
-        "end": 216
+        "start": 132,
+        "end": 181
       }
     ],
     "expected_pages": [
@@ -655,8 +655,8 @@
       {
         "page": 196,
         "text": "so as to maximize its usefulness to the user",
-        "start": 110,
-        "end": 154
+        "start": 85,
+        "end": 129
       }
     ],
     "expected_pages": [
@@ -676,8 +676,8 @@
       {
         "page": 346,
         "text": "a slight error in measurement or a slight document variation will not cause a",
-        "start": 634,
-        "end": 711
+        "start": 578,
+        "end": 655
       }
     ],
     "expected_pages": [

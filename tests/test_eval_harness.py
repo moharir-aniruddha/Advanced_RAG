@@ -173,7 +173,8 @@ def test_quota_stop_ends_the_run_and_keeps_finished_questions(tmp_path):
 
 def test_collection_name_and_prefix_guard():
     cfg = runtime.EvalConfig()
-    assert cfg.collection == "eval_pdf_c500_o100_hdr_onnx"
+    assert cfg.collection == "eval_pdf_c500_o100_hdr_onnx_ldr2"
+    assert runtime.EvalConfig(loader_version="1").collection == "eval_pdf_c500_o100_hdr_onnx"  # the baseline's collection
     runtime.check_collection_name(cfg.collection)
     for bad in ("advanced_rag", "pdf_eval", "", "prod_eval_x"):
         with pytest.raises(ValueError):

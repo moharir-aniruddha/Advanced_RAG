@@ -482,6 +482,15 @@ What the numbers say:
 
 Dense vectors are cached in a local SQLite file, `.cache/embeddings.sqlite` (git-ignored), keyed by a hash of the model name, the backend and the exact text that is embedded (including the `Document: ...` context header). Re-ingesting text that was embedded before costs no embedding. There is no size limit or eviction; delete the `.cache/` folder to clear it. Settings: `EMBEDDING_CACHE_ENABLED` (default `true`) and `EMBEDDING_CACHE_PATH`.
 
+### PDF text cleaning (loader version 2)
+Besides dropping blank pages, page-number lines, headers/footers repeated on most pages, and hyphenated line breaks, the loader now:
+
+- expands ligatures (`ﬁ` `ﬂ` `ﬀ` `ﬃ` `ﬄ`), so a search for "find" matches "ﬁnd";
+- removes running headers that carry the printed page number (`132 6 Scoring ...`, `6.4 Variant tf-idf functions 131`). The number is the PDF page minus a constant, and a line is dropped only when its number fits the constant most pages agree on;
+- repairs words that kerning split in two (`T able` -> `Table`, `belo w` -> `below`), using the document's own words as the dictionary: a split is joined only when the joined word occurs in the same document (3 or more times for a lowercase fragment that itself occurs at most twice), so `T is` (a variable) is left alone.
+
+On the 569-page test book this removed the printed header from 527 pages, expanded 2,514 ligatures, repaired about 760 split words, and changed 3,258 chunks into 3,204. Because `PDF_LOADER_VERSION` is part of the ingest config hash, a PDF uploaded before this change is re-ingested the next time it is uploaded.
+
 ### Skip rule for PDF uploads
 
 Every stored chunk carries `doc_id` (sha256 of the file) and `ingest_config_hash` (chunk size, overlap, context header version, embedding model and backend, and the PDF loader version). If a file with the same name, the same `doc_id` and the same config hash is already stored, the upload is skipped (`skipped: already ingested`) before any extraction or embedding. Changing any of those settings makes the next upload re-ingest. Pass `force=true` (a form field on `/upload`, or `ingest_pdf(..., force=True)`) to bypass the skip. Documents ingested before this rule existed have no hash and are re-ingested once.

@@ -127,7 +127,7 @@ def test_different_filename_same_content_is_not_skipped(main):
     ("CONTEXT_HEADER_VERSION", "source-page-v2"),
     ("EMBEDDING_MODEL", "BAAI/bge-base-en"),
     ("EMBEDDING_BACKEND", "torch"),
-    ("PDF_LOADER_VERSION", "2"),
+    ("PDF_LOADER_VERSION", "99"),
 ])
 def test_each_config_input_changes_the_hash_and_invalidates_the_skip(main, monkeypatch, name, changed):
     main.ingest_pdf(DOC_V1, "book.pdf")

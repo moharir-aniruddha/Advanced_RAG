@@ -28,6 +28,7 @@ class EvalConfig:
     rewrite_skip_score: float = 5.0
     retrieval_mode: str = "hybrid"
     embedding_backend: str = "onnx"
+    loader_version: str = "2"  # app.ingestion.pdf_loader.PDF_LOADER_VERSION: what text the PDF loader produces
 
     def as_dict(self):
         return asdict(self)
@@ -40,7 +41,9 @@ class EvalConfig:
 def collection_name(cfg):
     """eval_pdf_<ingest settings>: only ingest-time settings decide the collection's contents."""
     header = "hdr" if cfg.header else "nohdr"
-    return f"eval_pdf_c{cfg.chunk_size}_o{cfg.chunk_overlap}_{header}_{cfg.embedding_backend}"
+    name = f"eval_pdf_c{cfg.chunk_size}_o{cfg.chunk_overlap}_{header}_{cfg.embedding_backend}"
+    # Loader version 1 (the baseline's text) has no suffix, so its collection keeps its name.
+    return name if cfg.loader_version == "1" else f"{name}_ldr{cfg.loader_version}"
 
 
 def check_collection_name(name):
@@ -71,9 +74,14 @@ def activate(cfg):
     return name
 
 
+# Settings that decide what is stored in the collection; the others only change how it is queried.
+INGEST_FIELDS = ("chunk_size", "chunk_overlap", "header", "retrieval_mode", "embedding_backend", "loader_version")
+
+
 def live_config():
     """The live app's current settings, as an EvalConfig (imports app.config)."""
     import app.config as app_config
+    from app.ingestion.pdf_loader import PDF_LOADER_VERSION
 
     return EvalConfig(
         chunk_size=app_config.CHUNK_SIZE,
@@ -84,13 +92,14 @@ def live_config():
         rewrite_skip_score=app_config.REWRITE_SKIP_SCORE,
         retrieval_mode="hybrid",
         embedding_backend=app_config.EMBEDDING_BACKEND,
+        loader_version=PDF_LOADER_VERSION,
     )
 
 
 def apply_query_time(cfg):
     """Applies top_k, threshold and rewrite_skip_score to the app's modules; other fields must equal the live app's."""
     live = live_config()
-    for field in ("chunk_size", "chunk_overlap", "header", "retrieval_mode", "embedding_backend"):
+    for field in INGEST_FIELDS:
         if getattr(cfg, field) != getattr(live, field):
             raise ConfigNotSupported(
                 f"{field}={getattr(cfg, field)!r} differs from the live app ({getattr(live, field)!r}); "

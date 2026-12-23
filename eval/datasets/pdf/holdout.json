@@ -9,8 +9,8 @@
       {
         "page": 64,
         "text": "As many as 10% of web queries are phrase queries",
-        "start": 606,
-        "end": 654
+        "start": 560,
+        "end": 608
       }
     ],
     "expected_pages": [
@@ -30,8 +30,8 @@
       {
         "page": 40,
         "text": "was still the default, and used by a large percentage of users",
-        "start": 656,
-        "end": 718
+        "start": 598,
+        "end": 660
       }
     ],
     "expected_pages": [
@@ -51,14 +51,14 @@
       {
         "page": 82,
         "text": "grunt and grant both seem equally plausible as corrections for grnt",
-        "start": 503,
-        "end": 570
+        "start": 476,
+        "end": 543
       },
       {
         "page": 82,
         "text": "select the one that is more common",
-        "start": 453,
-        "end": 487
+        "start": 426,
+        "end": 460
       }
     ],
     "expected_pages": [
@@ -78,8 +78,8 @@
       {
         "page": 282,
         "text": "one-of problems where a document is a member of exactly one class",
-        "start": 1580,
-        "end": 1645
+        "start": 1549,
+        "end": 1614
       }
     ],
     "expected_pages": [
@@ -99,8 +99,8 @@
       {
         "page": 346,
         "text": "a slight error in measurement or a slight document variation will not cause a",
-        "start": 634,
-        "end": 711
+        "start": 578,
+        "end": 655
       }
     ],
     "expected_pages": [
@@ -120,14 +120,14 @@
       {
         "page": 103,
         "text": "maintain two indexes: a large main index and a small",
-        "start": 1089,
-        "end": 1141
+        "start": 1067,
+        "end": 1119
       },
       {
         "page": 104,
         "text": "We service search requests by querying in-memory Z0 and all currently valid",
-        "start": 1693,
-        "end": 1768
+        "start": 1669,
+        "end": 1744
       }
     ],
     "expected_pages": [
@@ -148,14 +148,14 @@
       {
         "page": 490,
         "text": "Typically, α might be 0.1.",
-        "start": 855,
-        "end": 881
+        "start": 838,
+        "end": 864
       },
       {
         "page": 500,
         "text": "A good hub page is one that points to many good authorities",
-        "start": 731,
-        "end": 790
+        "start": 703,
+        "end": 762
       }
     ],
     "expected_pages": [
@@ -176,14 +176,14 @@
       {
         "page": 448,
         "text": "the Yahoo! taxonomy tree surpassed 1000 distinct nodes",
-        "start": 552,
-        "end": 606
+        "start": 525,
+        "end": 579
       },
       {
         "page": 454,
         "text": "there has sprung around it an industry of Search Engine Optimizers",
-        "start": 424,
-        "end": 490
+        "start": 381,
+        "end": 447
       }
     ],
     "expected_pages": [
@@ -204,8 +204,8 @@
       {
         "page": 203,
         "text": "involve the user in the retrieval process",
-        "start": 139,
-        "end": 180
+        "start": 94,
+        "end": 135
       }
     ],
     "expected_pages": [
@@ -225,8 +225,8 @@
       {
         "page": 376,
         "text": "It is often easier to scan a few coherent groups than many individual documents.",
-        "start": 1717,
-        "end": 1797
+        "start": 1675,
+        "end": 1755
       }
     ],
     "expected_pages": [
