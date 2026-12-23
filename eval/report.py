@@ -204,15 +204,15 @@ def render_verdict(v, answer_chars=600, chunk_chars=240):
     return "\n".join(lines) + "\n"
 
 
+def _cell(metrics, key):
+    return "-" if metrics.get(key) is None else f"{metrics[key]:.2f}"
+
+
 def render_worst(worst):
     lines = ["| # | id | category | score | recall | correct | faithful | answer (start) |", "|---|---|---|---:|---:|---:|---:|---|"]
     for i, (score, r) in enumerate(worst, 1):
-        m = r.metrics
-
-        def cell(key):
-            return "-" if m.get(key) is None else f"{m[key]:.2f}"
         lines.append(
-            f"| {i} | {r.entry['id']} | {r.entry['category']} | {score:.2f} | {cell('context_recall')} | "
-            f"{cell('correctness')} | {cell('faithfulness')} | {r.answer[:70].replace('|', '/')!r} |"
+            f"| {i} | {r.entry['id']} | {r.entry['category']} | {score:.2f} | {_cell(r.metrics, 'context_recall')} | "
+            f"{_cell(r.metrics, 'correctness')} | {_cell(r.metrics, 'faithfulness')} | {r.answer[:70].replace('|', '/')!r} |"
         )
     return "\n".join(lines) + "\n"

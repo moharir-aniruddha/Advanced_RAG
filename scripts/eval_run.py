@@ -11,7 +11,6 @@ import argparse
 import sys
 
 from eval import budget, report, runtime
-from eval.dataset import ANSWERABLE
 from eval.session import RESULTS_DIR, open_session
 
 

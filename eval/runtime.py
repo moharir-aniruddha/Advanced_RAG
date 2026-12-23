@@ -24,7 +24,7 @@ class EvalConfig:
     chunk_overlap: int = 100
     header: bool = True
     top_k: int = 10
-    threshold: float = 5.0
+    threshold: float = -0.5  # same as app.config.MIN_RELEVANCE_SCORE; the baseline run used 5.0 (pass --threshold 5.0)
     rewrite_skip_score: float = 5.0
     retrieval_mode: str = "hybrid"
     embedding_backend: str = "onnx"
