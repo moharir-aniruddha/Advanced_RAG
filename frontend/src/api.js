@@ -31,6 +31,20 @@ export function getStats() {
   return request('/stats')
 }
 
+// Sends a PDF file. The backend answers at once with { job_id } and processes the file in the background.
+// Do not set Content-Type here: the browser adds the right one (with a boundary) for FormData.
+export function uploadPdf(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return request('/upload', { method: 'POST', body: form })
+}
+
+// Progress of a background upload:
+// { status: 'queued' | 'running' | 'done' | 'failed', progress: { stage, chunks_done, chunks_total }, result, error }
+export function getUploadJob(jobId) {
+  return request(`/upload/${encodeURIComponent(jobId)}`)
+}
+
 // Removes one document (all of its chunks) from the backend.
 // encodeURIComponent makes sure characters like ? & # in a web address do not break the request.
 export function deleteDocument(source) {

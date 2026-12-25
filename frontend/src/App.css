@@ -133,6 +133,62 @@
   color: #ff9aa5;
 }
 
+.form-note {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+/* Upload progress */
+.upload-progress {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.upload-name {
+  overflow: hidden;
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-label {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.bar {
+  overflow: hidden;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+/* When the percentage is not known yet, a small block slides back and forth. */
+.bar-fill.unknown {
+  width: 30%;
+  animation: slide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes slide {
+  from { margin-left: 0; }
+  to { margin-left: 70%; }
+}
+
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

@@ -1,6 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
-import { deleteDocument, getStats, ingestUrl } from './api'
+import { deleteDocument, getStats, getUploadJob, ingestUrl, uploadPdf } from './api'
+
+// Must match the backend limit (MAX_UPLOAD_BYTES = 10 MB). The backend checks too; this just answers faster.
+const MAX_UPLOAD_MB = 10
+
+// What to show for each step the backend reports while it processes a PDF.
+const STAGE_LABELS = {
+  queued: 'Waiting in line...',
+  checking: 'Checking the file...',
+  extracting: 'Reading the PDF...',
+  chunking: 'Splitting into pieces...',
+  storing: 'Saving',
+  finalizing: 'Finishing...',
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 // Example questions shown on the empty screen. Clicking one fills the message box.
 const EXAMPLES = [
@@ -22,6 +39,56 @@ function App() {
   const [urlDraft, setUrlDraft] = useState('')
   const [urlBusy, setUrlBusy] = useState(false)
   const [urlError, setUrlError] = useState('')
+
+  // PDF upload: "upload" is null when idle, otherwise { filename, label, percent } (percent is null while unknown).
+  const fileInput = useRef(null)
+  const [upload, setUpload] = useState(null)
+  const [uploadError, setUploadError] = useState('')
+  const [uploadNote, setUploadNote] = useState('')
+
+  async function onFileChosen(event) {
+    const file = event.target.files[0]
+    // Reset the input so choosing the same file again later still triggers this function.
+    event.target.value = ''
+    if (!file) return
+
+    setUploadError('')
+    setUploadNote('')
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setUploadError('Please choose a PDF file.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setUploadError(`This file is larger than the ${MAX_UPLOAD_MB} MB limit.`)
+      return
+    }
+
+    setUpload({ filename: file.name, label: 'Uploading...', percent: null })
+    try {
+      const { job_id: jobId } = await uploadPdf(file)
+      // Ask the backend how it is going once per second until it says done or failed.
+      let job
+      do {
+        await sleep(1000)
+        job = await getUploadJob(jobId)
+        const { stage, chunks_done: done, chunks_total: total } = job.progress
+        const label = stage === 'storing' && total > 0
+          ? `Saving ${done} / ${total}`
+          : STAGE_LABELS[stage] || 'Working...'
+        setUpload({ filename: file.name, label, percent: stage === 'storing' && total > 0 ? (done / total) * 100 : null })
+      } while (job.status === 'queued' || job.status === 'running')
+
+      if (job.status === 'failed') throw new Error(job.error || 'Upload failed.')
+      if (job.result && job.result.skipped) {
+        setUploadNote('This exact file was already added, so nothing changed.')
+      }
+      loadDocuments()
+    } catch (error) {
+      setUploadError(error.message)
+    } finally {
+      setUpload(null)
+    }
+  }
 
   // Delete flow: "pendingDelete" is the document the confirmation window is asking about ('' = window closed);
   // "deletingSource" is the document being deleted right now.
@@ -133,9 +200,28 @@ function App() {
         </div>
 
         <div className="actions">
-          <button className="btn primary">＋ Upload PDF</button>
+          {/* The real file picker is hidden; the button below opens it. */}
+          <input ref={fileInput} type="file" accept=".pdf,application/pdf" hidden onChange={onFileChosen} />
+          <button className="btn primary" onClick={() => fileInput.current.click()} disabled={upload !== null}>
+            ＋ Upload PDF
+          </button>
           <button className="btn" onClick={() => setUrlFormOpen(!urlFormOpen)}>🔗 Add URL</button>
         </div>
+
+        {upload && (
+          <div className="upload-progress">
+            <div className="upload-name" title={upload.filename}>{upload.filename}</div>
+            <div className="bar">
+              <div
+                className={`bar-fill ${upload.percent === null ? 'unknown' : ''}`}
+                style={upload.percent === null ? undefined : { width: `${upload.percent}%` }}
+              />
+            </div>
+            <div className="upload-label">{upload.label}</div>
+          </div>
+        )}
+        {uploadError && <div className="form-error">{uploadError}</div>}
+        {uploadNote && <div className="form-note">{uploadNote}</div>}
 
         {urlFormOpen && (
           <form className="url-form" onSubmit={addUrl}>
