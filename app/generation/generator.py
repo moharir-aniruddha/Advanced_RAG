@@ -10,7 +10,8 @@ from app.agents.retrieval_agent import RetrievalAgent
 from app.observability.logger import logger
 from app.observability.evaluator import RetrievalEvaluator
 
-CITATION_PATTERN = re.compile(r"\[(\d+)\]")
+# The model cites chunks as [1] but often writes the full-width form 【1】 instead; accept both.
+CITATION_PATTERN = re.compile(r"[\[\u3010](\d+)[\]\u3011]")
 
 EMPTY_KB_ANSWER = "The knowledge base is empty. Please ingest some URLs first."
 LOW_CONFIDENCE_ANSWER = "I couldn't find relevant information in the ingested documents for that question."
