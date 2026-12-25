@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import Answer from './Answer'
 import { deleteDocument, getStats, getUploadJob, ingestUrl, streamChat, uploadPdf } from './api'
 
 // Identifies this browser tab's conversation, so the backend can remember earlier questions.
@@ -204,7 +205,7 @@ function App() {
         updateLastMessage((last) => ({ text: last.text + piece })),
       )
       // The final text from the backend replaces the pieces, so it is always exactly right.
-      updateLastMessage(() => ({ text: result.answer, pending: false }))
+      updateLastMessage(() => ({ text: result.answer, citations: result.citations, pending: false }))
     } catch (error) {
       updateLastMessage(() => ({ text: error.message, pending: false, failed: true }))
     } finally {
@@ -340,6 +341,8 @@ function App() {
                 <div key={index} className={`bubble ${message.role} ${message.failed ? 'failed' : ''}`}>
                   {message.pending && message.text === '' ? (
                     <span className="thinking">Thinking<span className="dots" /></span>
+                  ) : message.role === 'assistant' && !message.failed ? (
+                    <Answer message={message} />
                   ) : (
                     message.text
                   )}
