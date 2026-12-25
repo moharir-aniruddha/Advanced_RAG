@@ -3,8 +3,6 @@ import './App.css'
 import Answer from './Answer'
 import { deleteDocument, getStats, getUploadJob, ingestUrl, streamChat, uploadPdf } from './api'
 
-// Identifies this browser tab's conversation, so the backend can remember earlier questions.
-const SESSION_ID = crypto.randomUUID()
 
 // Must match the backend limit (MAX_UPLOAD_BYTES = 10 MB). The backend checks too; this just answers faster.
 const MAX_UPLOAD_MB = 10
@@ -174,7 +172,13 @@ function App() {
 
   // Chat: "answering" is true from sending a question until its answer is complete.
   const [answering, setAnswering] = useState(false)
+  // Identifies the conversation, so the backend can remember earlier questions. "New chat" makes a fresh one.
+  const [sessionId, setSessionId] = useState(() => crypto.randomUUID())
   const bottomRef = useRef(null)
+  // The controller that can cancel the answer being received (used by the Stop button).
+  const abortRef = useRef(null)
+  // Counts conversations, so a late reply from an old conversation can never write into a new one.
+  const chatNumber = useRef(0)
 
   // Keep the newest text in view while the answer grows.
   useEffect(() => {
@@ -184,6 +188,7 @@ function App() {
   // Changes the last message (the answer being written) without touching the others.
   function updateLastMessage(change) {
     setMessages((current) => {
+      if (current.length === 0) return current
       const last = current[current.length - 1]
       return [...current.slice(0, -1), { ...last, ...change(last) }]
     })
@@ -192,6 +197,14 @@ function App() {
   async function send() {
     const text = draft.trim()
     if (!text || answering) return
+    const myChat = chatNumber.current
+    const controller = new AbortController()
+    abortRef.current = controller
+    // Only touches the screen if the user has not started a new chat in the meantime.
+    const update = (change) => {
+      if (chatNumber.current === myChat) updateLastMessage(change)
+    }
+
     setMessages((current) => [
       ...current,
       { role: 'user', text },
@@ -201,16 +214,34 @@ function App() {
     setAnswering(true)
     try {
       // Every piece that arrives is added to the end of the answer bubble.
-      const result = await streamChat(SESSION_ID, text, (piece) =>
-        updateLastMessage((last) => ({ text: last.text + piece })),
+      const result = await streamChat(sessionId, text, (piece) =>
+        update((last) => ({ text: last.text + piece })), controller.signal,
       )
       // The final text from the backend replaces the pieces, so it is always exactly right.
-      updateLastMessage(() => ({ text: result.answer, citations: result.citations, pending: false }))
+      update(() => ({ text: result.answer, citations: result.citations, pending: false }))
     } catch (error) {
-      updateLastMessage(() => ({ text: error.message, pending: false, failed: true }))
+      if (error.name === 'AbortError') {
+        // The user pressed Stop: keep what was written so far.
+        update(() => ({ pending: false, stopped: true }))
+      } else {
+        update(() => ({ text: error.message, pending: false, failed: true }))
+      }
     } finally {
-      setAnswering(false)
+      if (chatNumber.current === myChat) setAnswering(false)
     }
+  }
+
+  function stop() {
+    abortRef.current?.abort()
+  }
+
+  function newChat() {
+    abortRef.current?.abort() // cancel an answer that is still arriving
+    chatNumber.current += 1
+    setMessages([])
+    setDraft('')
+    setAnswering(false)
+    setSessionId(crypto.randomUUID())
   }
 
   function onKeyDown(event) {
@@ -320,7 +351,12 @@ function App() {
       </aside>
 
       <main className="chat">
-        <header className="chat-header">Chat</header>
+        <header className="chat-header">
+          <span>Chat</span>
+          <button className="btn small" onClick={newChat} disabled={messages.length === 0}>
+            ＋ New chat
+          </button>
+        </header>
 
         <div className="messages">
           <div className="messages-inner">
@@ -342,7 +378,10 @@ function App() {
                   {message.pending && message.text === '' ? (
                     <span className="thinking">Thinking<span className="dots" /></span>
                   ) : message.role === 'assistant' && !message.failed ? (
-                    <Answer message={message} />
+                    <>
+                      <Answer message={message} />
+                      {message.stopped && <div className="stopped-note">Answer stopped</div>}
+                    </>
                   ) : (
                     message.text
                   )}
@@ -362,9 +401,15 @@ function App() {
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
             />
-            <button className="send" onClick={send} disabled={!draft.trim() || answering} aria-label="Send">
-              ↑
-            </button>
+            {answering ? (
+              <button className="send stop" onClick={stop} aria-label="Stop" title="Stop answering">
+                ■
+              </button>
+            ) : (
+              <button className="send" onClick={send} disabled={!draft.trim()} aria-label="Send">
+                ↑
+              </button>
+            )}
           </div>
         </div>
       </main>

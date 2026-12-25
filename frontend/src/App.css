@@ -353,9 +353,31 @@
 }
 
 .chat-header {
-  padding: 16px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 28px;
   border-bottom: 1px solid var(--border);
   font-weight: 600;
+}
+
+.btn.small {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+/* The send button turns into a Stop button while an answer is arriving. */
+.send.stop {
+  background: #c0394b;
+  font-size: 0.9rem;
+}
+
+.stopped-note {
+  margin-top: 8px;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-style: italic;
 }
 
 .messages {

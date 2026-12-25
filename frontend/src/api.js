@@ -30,13 +30,15 @@ async function request(path, options) {
 }
 
 // Asks a question and receives the answer piece by piece.
-// onToken(text) is called for every piece as it arrives. Resolves with the final result
+// onToken(text) is called for every piece as it arrives. signal (optional) cancels the request;
+// cancelling throws an AbortError. Resolves with the final result
 // { answer, sources, citations, timings } once the whole answer is complete.
-export async function streamChat(sessionId, query, onToken) {
+export async function streamChat(sessionId, query, onToken, signal) {
   const response = await fetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session_id: sessionId, query }),
+    signal, // lets the caller cancel the request (Stop button)
   })
   if (!response.ok) throw await errorFrom(response)
 
