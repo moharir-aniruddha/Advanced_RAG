@@ -31,6 +31,12 @@ export function getStats() {
   return request('/stats')
 }
 
+// Removes one document (all of its chunks) from the backend.
+// encodeURIComponent makes sure characters like ? & # in a web address do not break the request.
+export function deleteDocument(source) {
+  return request(`/documents?source=${encodeURIComponent(source)}`, { method: 'DELETE' })
+}
+
 // Downloads the page, splits it into chunks and stores it. Takes a few seconds.
 // Returns { ingested: [url], failed: [{ url, reason }], chunks: 263 }
 export function ingestUrl(url) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { getStats, ingestUrl } from './api'
+import { deleteDocument, getStats, ingestUrl } from './api'
 
 // Example questions shown on the empty screen. Clicking one fills the message box.
 const EXAMPLES = [
@@ -22,6 +22,38 @@ function App() {
   const [urlDraft, setUrlDraft] = useState('')
   const [urlBusy, setUrlBusy] = useState(false)
   const [urlError, setUrlError] = useState('')
+
+  // Delete flow: "pendingDelete" is the document the confirmation window is asking about ('' = window closed);
+  // "deletingSource" is the document being deleted right now.
+  const [pendingDelete, setPendingDelete] = useState('')
+  const [deletingSource, setDeletingSource] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+
+  async function confirmDelete() {
+    const source = pendingDelete
+    setDeletingSource(source)
+    setDeleteError('')
+    try {
+      await deleteDocument(source)
+      setPendingDelete('')
+      loadDocuments()
+    } catch (error) {
+      setPendingDelete('')
+      setDeleteError(error.message)
+    } finally {
+      setDeletingSource('')
+    }
+  }
+
+  // Pressing Escape closes the confirmation window (unless a delete is already running).
+  useEffect(() => {
+    if (!pendingDelete) return undefined
+    function onEscape(event) {
+      if (event.key === 'Escape' && !deletingSource) setPendingDelete('')
+    }
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [pendingDelete, deletingSource])
 
   function closeUrlForm() {
     setUrlFormOpen(false)
@@ -141,10 +173,19 @@ function App() {
                 <li key={doc.source} className="doc" title={doc.source}>
                   <span className="doc-icon">{doc.source_type === 'pdf' ? '📄' : '🔗'}</span>
                   <span className="doc-name">{doc.source}</span>
+                  <button
+                    className="doc-delete"
+                    onClick={() => setPendingDelete(doc.source)}
+                    aria-label={`Remove ${doc.source}`}
+                    title="Remove this document"
+                  >
+                    ✕
+                  </button>
                 </li>
               ))}
             </ul>
           )}
+          {deleteError && <div className="form-error">{deleteError}</div>}
         </div>
 
         <div className={`status ${connection}`}>
@@ -201,6 +242,34 @@ function App() {
           </div>
         </div>
       </main>
+
+      {pendingDelete && (
+        <div
+          className="modal-backdrop"
+          onClick={() => !deletingSource && setPendingDelete('')}
+        >
+          {/* stopPropagation: clicking inside the window must not count as clicking the dark background */}
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="delete-title">Remove this document?</h3>
+            <p>Its content will no longer be used to answer questions. This cannot be undone.</p>
+            <div className="modal-source">{pendingDelete}</div>
+            <div className="modal-buttons">
+              <button className="btn" onClick={() => setPendingDelete('')} disabled={deletingSource !== ''}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={confirmDelete} disabled={deletingSource !== ''} autoFocus>
+                {deletingSource ? 'Removing...' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
