@@ -7,10 +7,12 @@ from typing import List
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, clear_data
 from app.config import (
+    CORS_ALLOW_ORIGINS,
     MAX_PENDING_UPLOADS,
     MAX_UPLOAD_BYTES,
     MAX_UPLOAD_JOBS_KEPT,
@@ -39,6 +41,16 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Advanced RAG Chatbot API", lifespan=lifespan)
+
+# Lets a browser page served from another address (the React frontend) call this API.
+# Only the addresses listed in CORS_ALLOW_ORIGINS are allowed, not every website.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ALLOW_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+    allow_credentials=False,
+)
 
 
 def _prune_jobs():

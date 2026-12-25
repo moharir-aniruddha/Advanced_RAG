@@ -1,0 +1,42 @@
+/* Global styles: colors live here as variables so the whole app can be re-themed in one place. */
+:root {
+  --bg: #0d0f14;
+  --panel: #14171f;
+  --panel-2: #1a1e29;
+  --border: #262b38;
+  --text: #e8eaf0;
+  --text-dim: #9aa1b2;
+  --accent: #7c6cff;
+  --accent-soft: rgba(124, 108, 255, 0.14);
+  --radius: 14px;
+
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}

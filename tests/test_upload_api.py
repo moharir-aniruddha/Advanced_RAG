@@ -400,3 +400,34 @@ def test_stats_lists_sources_with_types(api, client, monkeypatch):
         "sources": ["https://a.com", "policy.pdf"],
         "documents": docs,
     }
+
+
+# ---- CORS: the React frontend runs on another address and must be allowed to call the API ----------------
+
+def test_allowed_frontend_origin_gets_cors_headers(client):
+    response = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_preflight_for_a_delete_request_is_answered(client):
+    response = client.options(
+        "/documents?source=x",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "DELETE"},
+    )
+    assert response.status_code == 200
+    assert "DELETE" in response.headers["access-control-allow-methods"]
+
+
+def test_other_websites_get_no_cors_permission(client):
+    response = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_extra_origins_come_from_the_setting(monkeypatch):
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", " https://my-app.vercel.app/ , http://localhost:5173 ,")
+    import importlib
+    import app.config as config
+    importlib.reload(config)
+    assert config.CORS_ALLOW_ORIGINS == ["https://my-app.vercel.app", "http://localhost:5173"]
+    monkeypatch.delenv("CORS_ALLOW_ORIGINS")
+    importlib.reload(config)

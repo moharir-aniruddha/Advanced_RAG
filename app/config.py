@@ -24,6 +24,14 @@ CHUNK_OVERLAP = 100
 QDRANT_URL = os.getenv("QDRANT_URL")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "advanced_rag")
+
+# Web addresses (origins) of frontends that may call this API from a browser, comma-separated.
+# The default is the local Vite dev server; add the deployed frontend's address when you deploy.
+CORS_ALLOW_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+]
 # Seconds per Qdrant request. The client's own default is far too short for
 # upserting embedded batches over a slow link.
 QDRANT_TIMEOUT = int(os.getenv("QDRANT_TIMEOUT", "60"))
