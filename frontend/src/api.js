@@ -2,28 +2,71 @@
 // In development it is http://localhost:8000; when deployed, set VITE_API_BASE_URL (see .env.example).
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
 
+// Turns a failed response into a readable Error.
+// The backend sends errors as { detail: "..." }; show that text when it is there.
+async function errorFrom(response) {
+  let message = `Request failed (${response.status})`
+  try {
+    const body = await response.json()
+    const detail = body.detail
+    if (typeof detail === 'string') {
+      message = detail
+    } else if (detail && Array.isArray(detail.failed) && detail.failed.length > 0) {
+      // e.g. { message: 'No URLs could be ingested.', failed: [{ url, reason }] }
+      message = detail.failed.map((item) => item.reason).join(' ')
+    } else if (detail && detail.message) {
+      message = detail.message
+    }
+  } catch {
+    // the body was not JSON; keep the generic message
+  }
+  return new Error(message)
+}
+
 async function request(path, options) {
   const response = await fetch(`${BASE_URL}${path}`, options)
-  if (!response.ok) {
-    // The backend sends errors as { detail: "..." }; show that text when it is there.
-    let message = `Request failed (${response.status})`
-    try {
-      const body = await response.json()
-      const detail = body.detail
-      if (typeof detail === 'string') {
-        message = detail
-      } else if (detail && Array.isArray(detail.failed) && detail.failed.length > 0) {
-        // e.g. { message: 'No URLs could be ingested.', failed: [{ url, reason }] }
-        message = detail.failed.map((item) => item.reason).join(' ')
-      } else if (detail && detail.message) {
-        message = detail.message
-      }
-    } catch {
-      // the body was not JSON; keep the generic message
-    }
-    throw new Error(message)
-  }
+  if (!response.ok) throw await errorFrom(response)
   return response.json()
+}
+
+// Asks a question and receives the answer piece by piece.
+// onToken(text) is called for every piece as it arrives. Resolves with the final result
+// { answer, sources, citations, timings } once the whole answer is complete.
+export async function streamChat(sessionId, query, onToken) {
+  const response = await fetch(`${BASE_URL}/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId, query }),
+  })
+  if (!response.ok) throw await errorFrom(response)
+
+  // The backend sends one JSON object per line. Network pieces can end in the middle of a line,
+  // so we keep the unfinished part in "buffer" until the rest arrives.
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result = null
+
+  function handleLine(line) {
+    if (!line.trim()) return
+    const event = JSON.parse(line)
+    if (event.type === 'token') onToken(event.text)
+    else if (event.type === 'error') throw new Error(event.message)
+    else if (event.type === 'done') result = event
+  }
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() // the last piece may be an unfinished line
+    lines.forEach(handleLine)
+  }
+  handleLine(buffer)
+
+  if (!result) throw new Error('The answer was cut off. Please try again.')
+  return result
 }
 
 // { chunks: 3204, sources: [...], documents: [{ source, source_type: 'pdf' | 'url' }] }

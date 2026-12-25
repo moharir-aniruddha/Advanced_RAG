@@ -423,6 +423,29 @@
   border: 1px solid var(--border);
 }
 
+.bubble.failed {
+  border-color: #5c2b33;
+  background: #2a1519;
+  color: #ff9aa5;
+}
+
+.thinking {
+  color: var(--text-dim);
+}
+
+/* "Thinking" followed by three dots that appear one after another. */
+.dots::after {
+  content: '';
+  animation: dots 1.2s steps(4, end) infinite;
+}
+
+@keyframes dots {
+  0% { content: ''; }
+  25% { content: '.'; }
+  50% { content: '..'; }
+  75% { content: '...'; }
+}
+
 /* ---------- Message box ---------- */
 .composer {
   padding: 16px 28px 24px;

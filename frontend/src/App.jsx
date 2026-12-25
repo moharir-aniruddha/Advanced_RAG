@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
-import { deleteDocument, getStats, getUploadJob, ingestUrl, uploadPdf } from './api'
+import { deleteDocument, getStats, getUploadJob, ingestUrl, streamChat, uploadPdf } from './api'
+
+// Identifies this browser tab's conversation, so the backend can remember earlier questions.
+const SESSION_ID = crypto.randomUUID()
 
 // Must match the backend limit (MAX_UPLOAD_BYTES = 10 MB). The backend checks too; this just answers faster.
 const MAX_UPLOAD_MB = 10
@@ -168,16 +171,45 @@ function App() {
     getStats().then(showStats).catch(showOffline)
   }, [])
 
-  function send() {
+  // Chat: "answering" is true from sending a question until its answer is complete.
+  const [answering, setAnswering] = useState(false)
+  const bottomRef = useRef(null)
+
+  // Keep the newest text in view while the answer grows.
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: 'end' })
+  }, [messages])
+
+  // Changes the last message (the answer being written) without touching the others.
+  function updateLastMessage(change) {
+    setMessages((current) => {
+      const last = current[current.length - 1]
+      return [...current.slice(0, -1), { ...last, ...change(last) }]
+    })
+  }
+
+  async function send() {
     const text = draft.trim()
-    if (!text) return
-    setMessages([
-      ...messages,
+    if (!text || answering) return
+    setMessages((current) => [
+      ...current,
       { role: 'user', text },
-      // Placeholder: the real answer will come from the backend in a later step.
-      { role: 'assistant', text: '(The backend is not connected yet. That comes in a later step.)' },
+      { role: 'assistant', text: '', pending: true },
     ])
     setDraft('')
+    setAnswering(true)
+    try {
+      // Every piece that arrives is added to the end of the answer bubble.
+      const result = await streamChat(SESSION_ID, text, (piece) =>
+        updateLastMessage((last) => ({ text: last.text + piece })),
+      )
+      // The final text from the backend replaces the pieces, so it is always exactly right.
+      updateLastMessage(() => ({ text: result.answer, pending: false }))
+    } catch (error) {
+      updateLastMessage(() => ({ text: error.message, pending: false, failed: true }))
+    } finally {
+      setAnswering(false)
+    }
   }
 
   function onKeyDown(event) {
@@ -305,11 +337,16 @@ function App() {
               </div>
             ) : (
               messages.map((message, index) => (
-                <div key={index} className={`bubble ${message.role}`}>
-                  {message.text}
+                <div key={index} className={`bubble ${message.role} ${message.failed ? 'failed' : ''}`}>
+                  {message.pending && message.text === '' ? (
+                    <span className="thinking">Thinking<span className="dots" /></span>
+                  ) : (
+                    message.text
+                  )}
                 </div>
               ))
             )}
+            <div ref={bottomRef} />
           </div>
         </div>
 
@@ -322,7 +359,7 @@ function App() {
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
             />
-            <button className="send" onClick={send} disabled={!draft.trim()} aria-label="Send">
+            <button className="send" onClick={send} disabled={!draft.trim() || answering} aria-label="Send">
               ↑
             </button>
           </div>

@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 import uuid
@@ -8,9 +9,10 @@ from typing import List
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, clear_data
+from app.main import ingest_urls, ingest_pdf, delete_document, chat as rag_chat, chat_stream as rag_chat_stream, clear_data
 from app.config import (
     CORS_ALLOW_ORIGINS,
     MAX_PENDING_UPLOADS,
@@ -260,6 +262,30 @@ def handle_chat(request: ChatRequest):
     except Exception:
         logger.exception("Unexpected error during chat")
         raise HTTPException(status_code=500, detail="Chat failed due to an internal error.")
+
+
+@app.post("/chat/stream")
+def handle_chat_stream(request: ChatRequest):
+    """Same as /chat, but the answer is sent while it is being written: one JSON
+    event per line (application/x-ndjson). Events: {"type": "token", "text"},
+    then {"type": "done", "answer", "sources", "citations", "timings"}, or
+    {"type": "error", "message"} if something fails."""
+    def events():
+        try:
+            for event in rag_chat_stream(request.query, session_id=request.session_id):
+                yield json.dumps(event) + "\n"
+        except ValueError as e:
+            yield json.dumps({"type": "error", "message": str(e)}) + "\n"
+        except Exception:
+            logger.exception("Unexpected error during streaming chat")
+            yield json.dumps({"type": "error", "message": "Chat failed due to an internal error."}) + "\n"
+
+    # The headers ask proxies not to hold the response back, so pieces arrive immediately.
+    return StreamingResponse(
+        events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/clear")

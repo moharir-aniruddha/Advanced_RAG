@@ -174,6 +174,15 @@ def chat(query, session_id="default_session"):
     return generator.generate_response(query, session_id=session_id)
 
 
+def chat_stream(query, session_id="default_session"):
+    """
+    Like chat(), but returns a generator of events: {"type": "token", "text"}
+    pieces while the answer is written, then one {"type": "done", ...} event
+    with the complete result.
+    """
+    return generator.stream_response(query, session_id=session_id)
+
+
 def clear_data():
     """
     The 'Nuke' function:
