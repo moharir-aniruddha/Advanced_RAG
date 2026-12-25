@@ -90,6 +90,101 @@
   color: var(--text-dim);
 }
 
+.url-form {
+  display: grid;
+  gap: 10px;
+}
+
+.url-form input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: 0;
+  background: var(--bg);
+}
+
+.url-form input:focus {
+  border-color: var(--accent);
+}
+
+.form-buttons {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.form-error {
+  padding: 8px 10px;
+  border: 1px solid #5c2b33;
+  border-radius: 8px;
+  background: #2a1519;
+  font-size: 0.85rem;
+  color: #ff9aa5;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.doc-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-size: 0.9rem;
+}
+
+.doc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.status.online .dot {
+  background: #3ddc97;
+}
+
+.status.offline .dot {
+  background: #ff6b6b;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* ---------- Chat ---------- */
 .chat {
   display: flex;

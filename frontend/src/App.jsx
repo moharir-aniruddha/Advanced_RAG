@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
+import { getStats, ingestUrl } from './api'
 
 // Example questions shown on the empty screen. Clicking one fills the message box.
 const EXAMPLES = [
@@ -12,6 +13,61 @@ function App() {
   // "messages" is the list of chat bubbles; "draft" is the text typed in the message box.
   const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')
+  // Documents stored in the backend, and whether we can reach it: 'loading' | 'online' | 'offline'.
+  const [documents, setDocuments] = useState([])
+  const [connection, setConnection] = useState('loading')
+
+  // "Add URL" form: whether it is open, what is typed, whether a request is running, and any error.
+  const [urlFormOpen, setUrlFormOpen] = useState(false)
+  const [urlDraft, setUrlDraft] = useState('')
+  const [urlBusy, setUrlBusy] = useState(false)
+  const [urlError, setUrlError] = useState('')
+
+  function closeUrlForm() {
+    setUrlFormOpen(false)
+    setUrlDraft('')
+    setUrlError('')
+  }
+
+  async function addUrl(event) {
+    event.preventDefault()
+    const url = urlDraft.trim()
+    if (!/^https?:\/\//i.test(url)) {
+      setUrlError('The address must start with http:// or https://')
+      return
+    }
+    setUrlBusy(true)
+    setUrlError('')
+    try {
+      await ingestUrl(url)
+      closeUrlForm()
+      loadDocuments()
+    } catch (error) {
+      setUrlError(error.message)
+    } finally {
+      setUrlBusy(false)
+    }
+  }
+
+  function showStats(stats) {
+    setDocuments(stats.documents)
+    setConnection('online')
+  }
+
+  function showOffline() {
+    setConnection('offline')
+  }
+
+  // Used by the "Retry" button.
+  function loadDocuments() {
+    setConnection('loading')
+    getStats().then(showStats).catch(showOffline)
+  }
+
+  // Runs once when the page opens.
+  useEffect(() => {
+    getStats().then(showStats).catch(showOffline)
+  }, [])
 
   function send() {
     const text = draft.trim()
@@ -46,12 +102,60 @@ function App() {
 
         <div className="actions">
           <button className="btn primary">＋ Upload PDF</button>
-          <button className="btn">🔗 Add URL</button>
+          <button className="btn" onClick={() => setUrlFormOpen(!urlFormOpen)}>🔗 Add URL</button>
         </div>
 
+        {urlFormOpen && (
+          <form className="url-form" onSubmit={addUrl}>
+            <input
+              type="url"
+              autoFocus
+              value={urlDraft}
+              placeholder="https://example.com/article"
+              onChange={(event) => setUrlDraft(event.target.value)}
+              disabled={urlBusy}
+            />
+            {urlError && <div className="form-error">{urlError}</div>}
+            <div className="form-buttons">
+              <button type="submit" className="btn primary" disabled={urlBusy || !urlDraft.trim()}>
+                {urlBusy ? 'Adding... (can take 30s)' : 'Add'}
+              </button>
+              <button type="button" className="btn" onClick={closeUrlForm} disabled={urlBusy}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
         <div>
-          <h2 className="section-title">Documents</h2>
-          <div className="empty-docs">No documents yet. Upload a PDF or add a URL to get started.</div>
+          <h2 className="section-title">Documents ({documents.length})</h2>
+          {documents.length === 0 ? (
+            <div className="empty-docs">
+              {connection === 'offline'
+                ? 'Cannot reach the backend. Is it running?'
+                : 'No documents yet. Upload a PDF or add a URL to get started.'}
+            </div>
+          ) : (
+            <ul className="doc-list">
+              {documents.map((doc) => (
+                <li key={doc.source} className="doc" title={doc.source}>
+                  <span className="doc-icon">{doc.source_type === 'pdf' ? '📄' : '🔗'}</span>
+                  <span className="doc-name">{doc.source}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className={`status ${connection}`}>
+          <span className="dot" />
+          {connection === 'online' && 'Backend connected'}
+          {connection === 'offline' && (
+            <>
+              Backend offline <button className="link" onClick={loadDocuments}>Retry</button>
+            </>
+          )}
+          {connection === 'loading' && 'Connecting...'}
         </div>
       </aside>
 
