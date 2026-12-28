@@ -292,6 +292,7 @@ function App() {
           </button>
         </div>
 
+        {access.notice && access.locked && <div className="form-error">{access.notice}</div>}
         {access.locked && (
           <div className="access-box">
             <span>🔒 View-only. Uploading, adding pages and deleting need an access key.</span>
@@ -300,7 +301,15 @@ function App() {
         )}
         {access.unlocked && (
           <div className="access-box unlocked">
-            <span>🔓 All features unlocked</span>
+            {access.isGuest ? (
+              <span>
+                🔓 Guest access for {access.guestName}, until{' '}
+                {access.guestUntil.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.
+                Deleting is for the owner only.
+              </span>
+            ) : (
+              <span>🔓 All features unlocked</span>
+            )}
             <button className="link" onClick={access.lock}>Lock</button>
           </div>
         )}
@@ -356,7 +365,7 @@ function App() {
                 <li key={doc.source} className="doc" title={doc.source}>
                   <span className="doc-icon">{doc.source_type === 'pdf' ? '📄' : '🔗'}</span>
                   <span className="doc-name">{doc.source}</span>
-                  {!access.locked && <button
+                  {access.canDelete && <button
                     className="doc-delete"
                     onClick={() => setPendingDelete(doc.source)}
                     aria-label={`Remove ${doc.source}`}
