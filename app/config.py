@@ -32,6 +32,32 @@ CORS_ALLOW_ORIGINS = [
     for origin in os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
     if origin.strip()
 ]
+
+def _int_env(name, default):
+    """An integer setting from the environment; falls back to the default if missing or not a number."""
+    try:
+        return int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+
+
+# --- Access control (see api/security.py) ---
+# The secret that unlocks the protected actions (upload, add URL, delete, clear) and removes the
+# chat limits. Leave it empty ONLY for local development: with no key set, everything is open.
+ACCESS_KEY = os.getenv("ACCESS_KEY", "").strip()
+# How many reverse proxies sit in front of the API (hosting platforms usually add one). With 0 the
+# visitor address is the direct connection; with 1 it is read from the X-Forwarded-For header.
+TRUSTED_PROXY_COUNT = _int_env("TRUSTED_PROXY_COUNT", 0)
+# Limits on chat for visitors WITHOUT the key (0 = no limit). Groq allows 10 requests per minute and
+# 100 per day for the whole organisation, and one question can use up to 2 requests, so the app-wide
+# numbers stay below that.
+CHAT_LIMIT_IP_PER_MINUTE = _int_env("CHAT_LIMIT_IP_PER_MINUTE", 3)
+CHAT_LIMIT_IP_PER_DAY = _int_env("CHAT_LIMIT_IP_PER_DAY", 15)
+CHAT_LIMIT_GLOBAL_PER_MINUTE = _int_env("CHAT_LIMIT_GLOBAL_PER_MINUTE", 5)
+CHAT_LIMIT_GLOBAL_PER_DAY = _int_env("CHAT_LIMIT_GLOBAL_PER_DAY", 40)
+# Wrong-key attempts allowed per visitor address in 10 minutes before they are blocked for a while.
+AUTH_FAILURES_PER_10_MIN = _int_env("AUTH_FAILURES_PER_10_MIN", 10)
+
 # Seconds per Qdrant request. The client's own default is far too short for
 # upserting embedded batches over a slow link.
 QDRANT_TIMEOUT = int(os.getenv("QDRANT_TIMEOUT", "60"))

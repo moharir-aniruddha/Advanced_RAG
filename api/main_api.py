@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from typing import List
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -24,6 +24,7 @@ from app.config import (
 from app.ingestion.pdf_loader import PDFDocumentLoader
 from app.vectordb.vector_store import VectorStoreManager
 from app.observability.logger import logger
+from api.security import check_key, key_required, limit_chat, require_access_key
 
 UPLOAD_READ_CHUNK_BYTES = 64 * 1024
 
@@ -131,7 +132,7 @@ class ChatRequest(BaseModel):
     query: str
 
 
-@app.post("/ingest")
+@app.post("/ingest", dependencies=[Depends(require_access_key)])
 def handle_ingestion(request: IngestRequest):
     if not request.urls:
         raise HTTPException(status_code=400, detail="'urls' must not be empty.")
@@ -159,7 +160,7 @@ def handle_ingestion(request: IngestRequest):
     return result
 
 
-@app.post("/upload", status_code=202)
+@app.post("/upload", status_code=202, dependencies=[Depends(require_access_key)])
 def handle_upload(file: UploadFile = File(...), force: bool = Form(False)):
     # Content-type and extension are client-controlled, so neither is checked
     # here; the loader validates the PDF magic bytes.
@@ -225,7 +226,7 @@ def handle_upload(file: UploadFile = File(...), force: bool = Form(False)):
     return {"job_id": job_id, "status": "queued", "filename": filename}
 
 
-@app.get("/upload/{job_id}")
+@app.get("/upload/{job_id}", dependencies=[Depends(require_access_key)])
 def handle_upload_status(job_id: str):
     with _jobs_lock:
         job = _jobs.get(job_id)
@@ -241,7 +242,7 @@ def handle_upload_status(job_id: str):
         }
 
 
-@app.delete("/documents")
+@app.delete("/documents", dependencies=[Depends(require_access_key)])
 def handle_delete_document(source: str = Query(..., min_length=1)):
     try:
         delete_document(source)
@@ -253,7 +254,7 @@ def handle_delete_document(source: str = Query(..., min_length=1)):
         raise HTTPException(status_code=500, detail="Delete failed due to an internal error.")
 
 
-@app.post("/chat")
+@app.post("/chat", dependencies=[Depends(limit_chat)])
 def handle_chat(request: ChatRequest):
     try:
         return rag_chat(request.query, session_id=request.session_id)
@@ -264,7 +265,7 @@ def handle_chat(request: ChatRequest):
         raise HTTPException(status_code=500, detail="Chat failed due to an internal error.")
 
 
-@app.post("/chat/stream")
+@app.post("/chat/stream", dependencies=[Depends(limit_chat)])
 def handle_chat_stream(request: ChatRequest):
     """Same as /chat, but the answer is sent while it is being written: one JSON
     event per line (application/x-ndjson). Events: {"type": "token", "text"},
@@ -288,7 +289,7 @@ def handle_chat_stream(request: ChatRequest):
     )
 
 
-@app.post("/clear")
+@app.post("/clear", dependencies=[Depends(require_access_key)])
 def handle_clear():
     """
     Endpoint to trigger a full system wipe.
@@ -302,6 +303,12 @@ def handle_clear():
     except Exception:
         logger.exception("Unexpected error during clear")
         raise HTTPException(status_code=500, detail="Clear failed due to an internal error.")
+
+
+@app.get("/auth/check")
+def auth_check(request: Request):
+    """Tells the website whether a key is needed and whether the key it sent is right."""
+    return {"key_required": key_required(), "unlocked": check_key(request)}
 
 
 @app.get("/health")
