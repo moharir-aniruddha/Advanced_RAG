@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import Answer from './Answer'
+import useAccess from './useAccess'
 import { deleteDocument, getStats, getUploadJob, ingestUrl, streamChat, uploadPdf } from './api'
-
 
 // Must match the backend limit (MAX_UPLOAD_BYTES = 10 MB). The backend checks too; this just answers faster.
 const MAX_UPLOAD_MB = 10
@@ -29,6 +29,10 @@ const EXAMPLES = [
 ]
 
 function App() {
+  // The access key: whether upload / add URL / delete are locked, and the unlock window.
+  const access = useAccess()
+  const refreshAccess = access.refresh
+
   // "messages" is the list of chat bubbles; "draft" is the text typed in the message box.
   const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')
@@ -86,6 +90,7 @@ function App() {
       }
       loadDocuments()
     } catch (error) {
+      access.handleAuthError(error)
       setUploadError(error.message)
     } finally {
       setUpload(null)
@@ -107,6 +112,7 @@ function App() {
       setPendingDelete('')
       loadDocuments()
     } catch (error) {
+      access.handleAuthError(error)
       setPendingDelete('')
       setDeleteError(error.message)
     } finally {
@@ -144,6 +150,7 @@ function App() {
       closeUrlForm()
       loadDocuments()
     } catch (error) {
+      access.handleAuthError(error)
       setUrlError(error.message)
     } finally {
       setUrlBusy(false)
@@ -168,7 +175,8 @@ function App() {
   // Runs once when the page opens.
   useEffect(() => {
     getStats().then(showStats).catch(showOffline)
-  }, [])
+    refreshAccess()
+  }, [refreshAccess])
 
   // Chat: "answering" is true from sending a question until its answer is complete.
   const [answering, setAnswering] = useState(false)
@@ -266,11 +274,36 @@ function App() {
         <div className="actions">
           {/* The real file picker is hidden; the button below opens it. */}
           <input ref={fileInput} type="file" accept=".pdf,application/pdf" hidden onChange={onFileChosen} />
-          <button className="btn primary" onClick={() => fileInput.current.click()} disabled={upload !== null}>
+          <button
+            className="btn primary"
+            onClick={() => fileInput.current.click()}
+            disabled={upload !== null || access.locked}
+            title={access.locked ? 'Unlock to upload' : undefined}
+          >
             ＋ Upload PDF
           </button>
-          <button className="btn" onClick={() => setUrlFormOpen(!urlFormOpen)}>🔗 Add URL</button>
+          <button
+            className="btn"
+            onClick={() => setUrlFormOpen(!urlFormOpen)}
+            disabled={access.locked}
+            title={access.locked ? 'Unlock to add a web page' : undefined}
+          >
+            🔗 Add URL
+          </button>
         </div>
+
+        {access.locked && (
+          <div className="access-box">
+            <span>🔒 View-only. Uploading, adding pages and deleting need an access key.</span>
+            <button className="link" onClick={access.openDialog}>Unlock</button>
+          </div>
+        )}
+        {access.unlocked && (
+          <div className="access-box unlocked">
+            <span>🔓 All features unlocked</span>
+            <button className="link" onClick={access.lock}>Lock</button>
+          </div>
+        )}
 
         {upload && (
           <div className="upload-progress">
@@ -323,14 +356,14 @@ function App() {
                 <li key={doc.source} className="doc" title={doc.source}>
                   <span className="doc-icon">{doc.source_type === 'pdf' ? '📄' : '🔗'}</span>
                   <span className="doc-name">{doc.source}</span>
-                  <button
+                  {!access.locked && <button
                     className="doc-delete"
                     onClick={() => setPendingDelete(doc.source)}
                     aria-label={`Remove ${doc.source}`}
                     title="Remove this document"
                   >
                     ✕
-                  </button>
+                  </button>}
                 </li>
               ))}
             </ul>
@@ -413,6 +446,42 @@ function App() {
           </div>
         </div>
       </main>
+
+      {access.dialogOpen && (
+        <div className="modal-backdrop" onClick={access.closeDialog}>
+          {/* stopPropagation: clicking inside the window must not count as clicking the dark background */}
+          <form
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unlock-title"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={access.submit}
+          >
+            <h3 id="unlock-title">Unlock all features</h3>
+            <p>Enter the access key to upload documents, add web pages and delete documents.</p>
+            <input
+              className="modal-input"
+              type="password"
+              autoFocus
+              autoComplete="off"
+              value={access.keyDraft}
+              placeholder="Access key"
+              onChange={(event) => access.setKeyDraft(event.target.value)}
+              disabled={access.busy}
+            />
+            {access.error && <div className="form-error">{access.error}</div>}
+            <div className="modal-buttons">
+              <button type="button" className="btn" onClick={access.closeDialog} disabled={access.busy}>
+                Cancel
+              </button>
+              <button type="submit" className="btn primary" disabled={access.busy || !access.keyDraft.trim()}>
+                {access.busy ? 'Checking...' : 'Unlock'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {pendingDelete && (
         <div

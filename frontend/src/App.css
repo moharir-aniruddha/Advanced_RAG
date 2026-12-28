@@ -698,3 +698,48 @@ a.source-name:hover {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ---------- Access key ---------- */
+.access-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #5a4b1f;
+  border-radius: 10px;
+  background: #241f10;
+  color: #e9d28a;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.access-box.unlocked {
+  border-color: #1f4d3a;
+  background: #10231b;
+  color: #8be0b5;
+}
+
+.access-box .link {
+  flex-shrink: 0;
+  color: inherit;
+  font-weight: 600;
+}
+
+.modal-input {
+  width: 100%;
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: 0;
+  background: var(--bg);
+}
+
+.modal-input:focus {
+  border-color: var(--accent);
+}
+
+.modal .form-error {
+  margin-bottom: 14px;
+}

@@ -2,6 +2,32 @@
 // In development it is http://localhost:8000; when deployed, set VITE_API_BASE_URL (see .env.example).
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
 
+// The access key unlocks uploading, adding web pages and deleting (and removes the chat limits).
+// It is kept in this browser only (localStorage) and sent with every request in the X-Access-Key header.
+const KEY_STORAGE = 'accessKey'
+
+export function getAccessKey() {
+  try {
+    return localStorage.getItem(KEY_STORAGE) || ''
+  } catch {
+    return '' // storage can be blocked (for example in some private windows)
+  }
+}
+
+export function setAccessKey(key) {
+  try {
+    if (key) localStorage.setItem(KEY_STORAGE, key)
+    else localStorage.removeItem(KEY_STORAGE)
+  } catch {
+    // nothing to do: the key just will not be remembered
+  }
+}
+
+// The headers that carry the key, or none when there is no key.
+function keyHeader(key = getAccessKey()) {
+  return key ? { 'X-Access-Key': key } : {}
+}
+
 // Turns a failed response into a readable Error.
 // The backend sends errors as { detail: "..." }; show that text when it is there.
 async function errorFrom(response) {
@@ -20,11 +46,16 @@ async function errorFrom(response) {
   } catch {
     // the body was not JSON; keep the generic message
   }
-  return new Error(message)
+  const error = new Error(message)
+  error.status = response.status // lets the app react to "403 = key missing or wrong"
+  return error
 }
 
 async function request(path, options) {
-  const response = await fetch(`${BASE_URL}${path}`, options)
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: { ...options?.headers, ...keyHeader() },
+  })
   if (!response.ok) throw await errorFrom(response)
   return response.json()
 }
@@ -36,7 +67,7 @@ async function request(path, options) {
 export async function streamChat(sessionId, query, onToken, signal) {
   const response = await fetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...keyHeader() },
     body: JSON.stringify({ session_id: sessionId, query }),
     signal, // lets the caller cancel the request (Stop button)
   })
@@ -104,4 +135,12 @@ export function ingestUrl(url) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ urls: [url] }),
   })
+}
+
+// Asks the backend whether a key is needed and whether the given key is right.
+// Returns { key_required: boolean, unlocked: boolean }.
+export async function checkAccess(key) {
+  const response = await fetch(`${BASE_URL}/auth/check`, { headers: keyHeader(key) })
+  if (!response.ok) throw await errorFrom(response)
+  return response.json()
 }
