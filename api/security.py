@@ -3,7 +3,7 @@
 Everybody sends the header "X-Access-Key: <something>". What that is decides the level:
 - the OWNER key (ACCESS_KEY): may do everything (upload, add a web page, delete, clear) and is never limited;
 - a GUEST code ("name.expiry.signature", made with scripts/make_guest_code.py and signed with the
-  owner key): may chat (own limits per guest), upload and add web pages (a few per day), but not
+  owner key): may chat (own limits per code), upload and add web pages (a few per day), but not
   delete or clear. It stops
   working at its expiry date, or at once if the name is listed in BLOCKED_GUESTS;
 - nothing / a wrong key: may only chat, limited per visitor address and for the whole app, so
@@ -122,7 +122,8 @@ def _new_chat_limiter():
 GUEST_DAY_MESSAGE = "Your guest code allows {limit} questions per day. Please try again tomorrow."
 
 chat_limiter = _new_chat_limiter()
-# Chat limits for each guest (counted by the name in the guest code, not by address).
+# Chat limits for each guest code (counted by the whole code, so two codes never share a limit,
+# and not by address).
 guest_chat_limiter = ChatLimiter(
     config.GUEST_CHAT_PER_MINUTE,
     config.GUEST_CHAT_PER_DAY,
@@ -132,7 +133,7 @@ guest_chat_limiter = ChatLimiter(
 )
 # Counts wrong-key attempts per visitor address, so the key cannot be guessed by trying many.
 auth_failures = SlidingWindows(TEN_MINUTES)
-# Counts the uploads and added web pages of each guest.
+# Counts the uploads and added web pages of each guest code.
 guest_uploads = SlidingWindows(DAY)
 
 if not config.ACCESS_KEY:
@@ -174,6 +175,7 @@ class Access:
     name: str = ""
     expires_at: int = 0
     reason: str = ""
+    code: str = ""  # the whole guest code; it is what a guest's limits are counted by
 
 
 def _sign(key, name, expires_at):
@@ -210,7 +212,7 @@ def read_guest_code(code, key, now=None):
         return Access(NOBODY, name=name, expires_at=expires_at, reason="blocked")
     if expires_at <= (time.time() if now is None else now):
         return Access(NOBODY, name=name, expires_at=expires_at, reason="expired")
-    return Access(GUEST, name=name, expires_at=expires_at)
+    return Access(GUEST, name=name, expires_at=expires_at, code=code)
 
 
 def identify(request: Request, now=None):
@@ -271,12 +273,12 @@ def limit_guest_uploads(request: Request):
     limit = config.GUEST_UPLOADS_PER_DAY
     if access.level != GUEST or not limit:
         return
-    if guest_uploads.count(access.name, DAY) >= limit:
+    if guest_uploads.count(access.code, DAY) >= limit:
         raise HTTPException(
             status_code=429,
             detail=f"Your guest code allows {limit} uploads or added pages per day. Please try again tomorrow.",
         )
-    guest_uploads.add(access.name)
+    guest_uploads.add(access.code)
 
 
 def limit_chat(request: Request):
@@ -286,7 +288,7 @@ def limit_chat(request: Request):
     if access.level == OWNER:
         return
     if access.level == GUEST:
-        message = guest_chat_limiter.check(access.name)
+        message = guest_chat_limiter.check(access.code)
     else:
         message = chat_limiter.check(client_ip(request))
     if message:

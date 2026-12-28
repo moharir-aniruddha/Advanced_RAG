@@ -332,7 +332,26 @@ def test_a_guest_can_chat_upload_and_add_pages_but_not_delete_or_clear(api, clie
     api.clear_data.assert_not_called()
 
 
-def test_a_guest_has_own_chat_limits_per_name_not_per_address(api, client, locked, monkeypatch):
+def test_two_codes_with_the_same_name_have_separate_limits_but_one_code_is_one_allowance(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    body = {"session_id": "s", "query": "q"}
+    first, second = code("alice", seconds=3600), code("alice", seconds=7200)
+    assert first != second
+    for _ in range(3):
+        assert client.post("/chat", json=body, headers=header(first)).status_code == 200
+    assert client.post("/chat", json=body, headers=header(first)).status_code == 429
+    assert client.post("/chat", json=body, headers=header(second)).status_code == 200  # its own allowance
+
+    monkeypatch.setattr(config, "GUEST_UPLOADS_PER_DAY", 1)
+    add = {"json": {"urls": ["https://example.com"]}}
+    assert client.post("/ingest", headers=header(first), **add).status_code == 200
+    assert client.post("/ingest", headers=header(first), **add).status_code == 429
+    assert client.post("/ingest", headers=header(second), **add).status_code == 200
+    # a code passed on to someone else is still the same single allowance
+    assert client.post("/ingest", headers=header(second), **add).status_code == 429
+
+
+def test_a_guest_has_own_chat_limits_per_code_not_per_address(api, client, locked, monkeypatch):
     stub_chat(api, monkeypatch)
     body = {"session_id": "s", "query": "q"}
     alice, bob = header(code("alice")), header(code("bob"))
