@@ -1,6 +1,7 @@
 """Access key and chat limits. Fakes only: no models, no network."""
 import importlib
 import sys
+import time
 import types
 from unittest.mock import MagicMock
 
@@ -99,6 +100,8 @@ def api(monkeypatch):
     module = importlib.import_module("api.main_api")
     monkeypatch.setattr(security, "chat_limiter", limiter(Clock(), ip_min=2, ip_day=3, all_day=100))
     monkeypatch.setattr(security, "auth_failures", security.SlidingWindows(600))
+    monkeypatch.setattr(security, "guest_chat_limiter", limiter(Clock(), ip_min=3, ip_day=5))
+    monkeypatch.setattr(security, "guest_uploads", security.SlidingWindows(24 * 3600))
     yield module
     module._executor.shutdown(wait=True, cancel_futures=True)
     for name in ("app.main", "api.main_api"):
@@ -197,13 +200,19 @@ def test_too_many_wrong_keys_are_blocked_even_for_the_right_key(api, client, loc
 
 
 def test_auth_check_reports_state(api, client, locked):
-    assert client.get("/auth/check").json() == {"key_required": True, "unlocked": False}
-    assert client.get("/auth/check", headers={"X-Access-Key": KEY}).json() == {"key_required": True, "unlocked": True}
-    assert client.get("/auth/check", headers={"X-Access-Key": "x"}).json() == {"key_required": True, "unlocked": False}
+    def state(key=None):
+        headers = {"X-Access-Key": key} if key else {}
+        body = client.get("/auth/check", headers=headers).json()
+        return body["key_required"], body["unlocked"], body["level"]
+
+    assert state() == (True, False, "none")
+    assert state(KEY) == (True, True, "owner")
+    assert state("x") == (True, False, "none")
 
 
 def test_auth_check_when_no_key_is_configured(client):
-    assert client.get("/auth/check").json() == {"key_required": False, "unlocked": True}
+    body = client.get("/auth/check").json()
+    assert (body["key_required"], body["unlocked"], body["level"]) == (False, True, "owner")
 
 
 def test_cors_allows_the_key_header(api, client):
@@ -243,3 +252,209 @@ def test_client_ip_uses_the_entry_our_proxy_added_not_the_forged_ones(monkeypatc
 def test_client_ip_falls_back_to_the_connection_address(monkeypatch):
     monkeypatch.setattr(config, "TRUSTED_PROXY_COUNT", 1)
     assert security.client_ip(FakeRequest(None)) == "10.0.0.1"
+
+
+# ---------- guest codes ----------
+
+def code(name="alice", seconds=3600, key=KEY):
+    return security.make_guest_code(name, int(time.time()) + seconds, key)
+
+
+def header(value):
+    return {"X-Access-Key": value}
+
+
+def test_a_code_has_name_expiry_and_signature():
+    made = security.make_guest_code("Alice", 1_900_000_000, KEY)
+    name, expiry, signature = made.split(".")
+    assert (name, expiry) == ("alice", "1900000000")
+    assert len(signature) == security.SIGNATURE_LENGTH
+    assert made == security.make_guest_code("alice", 1_900_000_000, KEY)  # same input, same code
+
+
+@pytest.mark.parametrize("name", ["", "a b", "a.b", "x" * 33, "ünï"])
+def test_bad_guest_names_are_refused(name):
+    with pytest.raises(ValueError):
+        security.make_guest_code(name, 1_900_000_000, KEY)
+
+
+def test_a_code_cannot_be_made_without_a_key():
+    with pytest.raises(ValueError):
+        security.make_guest_code("alice", 1_900_000_000, "")
+
+
+def test_read_code_accepts_a_genuine_code_and_rejects_changes(monkeypatch):
+    monkeypatch.setattr(config, "BLOCKED_GUESTS", set())
+    made = security.make_guest_code("alice", 2_000_000_000, KEY)
+    access = security.read_guest_code(made, KEY, now=1_900_000_000)
+    assert (access.level, access.name, access.expires_at) == ("guest", "alice", 2_000_000_000)
+
+    name, expiry, signature = made.split(".")
+    for forged in (
+        f"bob.{expiry}.{signature}",            # another name
+        f"{name}.{int(expiry) + 99999}.{signature}",  # a later date
+        f"{name}.{expiry}.{signature[:-1]}0" if signature[-1] != "0" else f"{name}.{expiry}.{signature[:-1]}1",
+        f"{name}.{expiry}",                      # no signature
+        f"{name}.abc.{signature}",               # date is not a number
+        f"{name}.{expiry}.{signature}.extra",
+    ):
+        refused = security.read_guest_code(forged, KEY, now=1_900_000_000)
+        assert (refused.level, refused.reason) == ("none", "invalid"), forged
+
+
+def test_a_code_made_with_another_key_is_invalid():
+    other = security.make_guest_code("alice", 2_000_000_000, "some-other-key")
+    assert security.read_guest_code(other, KEY, now=1_900_000_000).reason == "invalid"
+
+
+def test_expired_and_blocked_codes_are_recognised_as_genuine_but_refused(monkeypatch):
+    made = security.make_guest_code("alice", 2_000_000_000, KEY)
+    expired = security.read_guest_code(made, KEY, now=2_000_000_000)  # the expiry moment itself is over
+    assert (expired.level, expired.reason, expired.name) == ("none", "expired", "alice")
+    monkeypatch.setattr(config, "BLOCKED_GUESTS", {"alice"})
+    blocked = security.read_guest_code(made, KEY, now=1_900_000_000)
+    assert (blocked.level, blocked.reason) == ("none", "blocked")
+
+
+def test_a_guest_can_chat_upload_and_add_pages_but_not_delete_or_clear(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    guest = header(code())
+    body = {"session_id": "s", "query": "q"}
+    for _ in range(3):  # within the guest's own allowance
+        assert client.post("/chat", json=body, headers=guest).status_code == 200
+    assert client.post("/ingest", json={"urls": ["https://example.com"]}, headers=guest).status_code == 200
+    assert client.get("/upload/abc", headers=guest).status_code == 404  # allowed in, the job just does not exist
+    for method, path in (("delete", "/documents?source=x"), ("post", "/clear")):
+        refused = getattr(client, method)(path, headers=guest)
+        assert refused.status_code == 403
+        assert "owner" in refused.json()["detail"]
+    api.delete_document.assert_not_called()
+    api.clear_data.assert_not_called()
+
+
+def test_a_guest_has_own_chat_limits_per_name_not_per_address(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    body = {"session_id": "s", "query": "q"}
+    alice, bob = header(code("alice")), header(code("bob"))
+    for _ in range(3):
+        assert client.post("/chat/stream", json=body, headers=alice).status_code == 200
+    slow = client.post("/chat", json=body, headers=alice)
+    assert slow.status_code == 429
+    assert "too quickly" in slow.json()["detail"]
+    assert client.post("/chat", json=body, headers=bob).status_code == 200  # same address, other guest
+    # alice's questions did not use up the anonymous visitors' allowance either
+    assert client.post("/chat", json=body).status_code == 200
+
+
+def test_a_guest_has_a_daily_chat_limit_with_its_own_message(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    clock = Clock()
+    monkeypatch.setattr(
+        security, "guest_chat_limiter",
+        security.ChatLimiter(0, 2, 0, 0, clock=clock, day_message=security.GUEST_DAY_MESSAGE),
+    )
+    body = {"session_id": "s", "query": "q"}
+    alice = header(code("alice"))
+    assert client.post("/chat", json=body, headers=alice).status_code == 200
+    assert client.post("/chat", json=body, headers=alice).status_code == 200
+    capped = client.post("/chat", json=body, headers=alice)
+    assert capped.status_code == 429
+    assert "2 questions per day" in capped.json()["detail"]
+    # the owner is never limited
+    for _ in range(10):
+        assert client.post("/chat", json=body, headers=header(KEY)).status_code == 200
+
+
+def test_guest_chat_limits_can_be_switched_off(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    monkeypatch.setattr(security, "guest_chat_limiter", limiter(Clock()))
+    for _ in range(20):
+        assert client.post("/chat", json={"session_id": "s", "query": "q"}, headers=header(code())).status_code == 200
+
+
+def test_a_guest_has_a_daily_cap_on_uploads_and_added_pages(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    monkeypatch.setattr(config, "GUEST_UPLOADS_PER_DAY", 2)
+    add = {"json": {"urls": ["https://example.com"]}}
+    alice, bob = header(code("alice")), header(code("bob"))
+    assert client.post("/ingest", headers=alice, **add).status_code == 200
+    assert client.post("/ingest", headers=alice, **add).status_code == 200
+    capped = client.post("/ingest", headers=alice, **add)
+    assert capped.status_code == 429
+    assert "2 uploads" in capped.json()["detail"]
+    assert client.post("/ingest", headers=bob, **add).status_code == 200  # the cap is per guest
+    assert client.get("/upload/abc", headers=alice).status_code == 404  # checking progress is not counted
+    # the owner is never capped
+    for _ in range(5):
+        assert client.post("/ingest", headers=header(KEY), **add).status_code == 200
+
+
+def test_the_upload_cap_can_be_switched_off(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    monkeypatch.setattr(config, "GUEST_UPLOADS_PER_DAY", 0)
+    for _ in range(8):
+        assert client.post("/ingest", json={"urls": ["https://example.com"]}, headers=header(code())).status_code == 200
+
+
+def test_an_expired_code_is_refused_with_a_clear_message_and_is_limited_like_a_visitor(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    expired = header(code(seconds=-5))
+    refused = client.post("/ingest", json={"urls": ["https://example.com"]}, headers=expired)
+    assert refused.status_code == 403
+    assert "expired" in refused.json()["detail"]
+    body = {"session_id": "s", "query": "q"}
+    assert client.post("/chat", json=body, headers=expired).status_code == 200
+    assert client.post("/chat", json=body, headers=expired).status_code == 200
+    assert client.post("/chat", json=body, headers=expired).status_code == 429  # back to the visitor limit
+
+
+def test_a_blocked_name_stops_working_at_once(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    alice = header(code("alice"))
+    add = {"json": {"urls": ["https://example.com"]}}
+    assert client.post("/ingest", headers=alice, **add).status_code == 200
+    monkeypatch.setattr(config, "BLOCKED_GUESTS", {"alice"})
+    refused = client.post("/ingest", headers=alice, **add)
+    assert refused.status_code == 403
+    assert "switched off" in refused.json()["detail"]
+    assert client.post("/ingest", headers=header(code("bob")), **add).status_code == 200
+
+
+def test_changing_the_owner_key_switches_off_every_guest_code(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    alice = header(code("alice"))
+    add = {"json": {"urls": ["https://example.com"]}}
+    assert client.post("/ingest", headers=alice, **add).status_code == 200
+    monkeypatch.setattr(config, "ACCESS_KEY", "a-new-owner-key")
+    assert client.post("/ingest", headers=alice, **add).status_code == 403
+
+
+def test_forged_codes_count_as_wrong_attempts_but_expired_ones_do_not(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    monkeypatch.setattr(config, "AUTH_FAILURES_PER_10_MIN", 2)
+    add = {"json": {"urls": ["https://example.com"]}}
+    for _ in range(5):  # genuine but expired: nobody is guessing, so never blocked
+        assert client.post("/ingest", headers=header(code(seconds=-5)), **add).status_code == 403
+    forged = header("alice.4000000000.00000000000000000000000000000000")
+    assert client.post("/ingest", headers=forged, **add).status_code == 403
+    assert client.post("/ingest", headers=forged, **add).status_code == 403
+    assert client.post("/ingest", headers=header(KEY), **add).status_code == 429
+
+
+def test_auth_check_describes_a_guest(api, client, locked):
+    made = code("alice", seconds=3600)
+    body = client.get("/auth/check", headers=header(made)).json()
+    assert (body["unlocked"], body["level"], body["name"]) == (True, "guest", "alice")
+    assert body["expires_at"] == int(made.split(".")[1])
+
+    body = client.get("/auth/check", headers=header(code(seconds=-5))).json()
+    assert (body["unlocked"], body["level"], body["reason"]) == (False, "none", "expired")
+    body = client.get("/auth/check", headers=header("nonsense")).json()
+    assert (body["unlocked"], body["reason"]) == (False, "invalid")
+
+
+def test_the_owner_key_still_does_everything(api, client, locked, monkeypatch):
+    stub_chat(api, monkeypatch)
+    owner = header(KEY)
+    assert client.delete("/documents?source=x", headers=owner).status_code == 200
+    assert client.post("/clear", headers=owner).status_code == 200

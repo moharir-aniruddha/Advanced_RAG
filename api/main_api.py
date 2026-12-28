@@ -24,7 +24,9 @@ from app.config import (
 from app.ingestion.pdf_loader import PDFDocumentLoader
 from app.vectordb.vector_store import VectorStoreManager
 from app.observability.logger import logger
-from api.security import check_key, key_required, limit_chat, require_access_key
+from api.security import (
+    check_access, key_required, limit_chat, limit_guest_uploads, require_access_key, require_owner,
+)
 
 UPLOAD_READ_CHUNK_BYTES = 64 * 1024
 
@@ -132,7 +134,7 @@ class ChatRequest(BaseModel):
     query: str
 
 
-@app.post("/ingest", dependencies=[Depends(require_access_key)])
+@app.post("/ingest", dependencies=[Depends(require_access_key), Depends(limit_guest_uploads)])
 def handle_ingestion(request: IngestRequest):
     if not request.urls:
         raise HTTPException(status_code=400, detail="'urls' must not be empty.")
@@ -160,7 +162,7 @@ def handle_ingestion(request: IngestRequest):
     return result
 
 
-@app.post("/upload", status_code=202, dependencies=[Depends(require_access_key)])
+@app.post("/upload", status_code=202, dependencies=[Depends(require_access_key), Depends(limit_guest_uploads)])
 def handle_upload(file: UploadFile = File(...), force: bool = Form(False)):
     # Content-type and extension are client-controlled, so neither is checked
     # here; the loader validates the PDF magic bytes.
@@ -242,7 +244,7 @@ def handle_upload_status(job_id: str):
         }
 
 
-@app.delete("/documents", dependencies=[Depends(require_access_key)])
+@app.delete("/documents", dependencies=[Depends(require_owner)])
 def handle_delete_document(source: str = Query(..., min_length=1)):
     try:
         delete_document(source)
@@ -289,7 +291,7 @@ def handle_chat_stream(request: ChatRequest):
     )
 
 
-@app.post("/clear", dependencies=[Depends(require_access_key)])
+@app.post("/clear", dependencies=[Depends(require_owner)])
 def handle_clear():
     """
     Endpoint to trigger a full system wipe.
@@ -307,8 +309,18 @@ def handle_clear():
 
 @app.get("/auth/check")
 def auth_check(request: Request):
-    """Tells the website whether a key is needed and whether the key it sent is right."""
-    return {"key_required": key_required(), "unlocked": check_key(request)}
+    """Tells the website whether a key is needed and what the key it sent allows.
+    level: "owner", "guest" or "none"; name and expires_at (unix seconds) are set for a guest;
+    reason says why a code was refused ("invalid", "expired" or "blocked")."""
+    access = check_access(request)
+    return {
+        "key_required": key_required(),
+        "unlocked": access.level != "none",
+        "level": access.level,
+        "name": access.name,
+        "expires_at": access.expires_at,
+        "reason": access.reason,
+    }
 
 
 @app.get("/health")

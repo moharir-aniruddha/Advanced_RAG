@@ -57,6 +57,16 @@ CHAT_LIMIT_GLOBAL_PER_MINUTE = _int_env("CHAT_LIMIT_GLOBAL_PER_MINUTE", 5)
 CHAT_LIMIT_GLOBAL_PER_DAY = _int_env("CHAT_LIMIT_GLOBAL_PER_DAY", 40)
 # Wrong-key attempts allowed per visitor address in 10 minutes before they are blocked for a while.
 AUTH_FAILURES_PER_10_MIN = _int_env("AUTH_FAILURES_PER_10_MIN", 10)
+# Guest codes (made with `python -m scripts.make_guest_code`) are signed with ACCESS_KEY and expire.
+# A guest may upload / add web pages, but not delete or clear. Requests per guest per day (0 = no limit).
+GUEST_UPLOADS_PER_DAY = _int_env("GUEST_UPLOADS_PER_DAY", 5)
+# Chat limits per guest (0 = no limit). The owner key is never limited.
+GUEST_CHAT_PER_MINUTE = _int_env("GUEST_CHAT_PER_MINUTE", 4)
+GUEST_CHAT_PER_DAY = _int_env("GUEST_CHAT_PER_DAY", 40)
+# Names (comma separated) whose guest codes are refused at once, even before they expire.
+BLOCKED_GUESTS = {
+    name.strip().lower() for name in os.getenv("BLOCKED_GUESTS", "").split(",") if name.strip()
+}
 
 # Seconds per Qdrant request. The client's own default is far too short for
 # upserting embedded batches over a slow link.

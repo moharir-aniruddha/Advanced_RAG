@@ -1,18 +1,27 @@
-"""Access control for the API: one shared access key and limits on chat.
+"""Access control for the API: an owner key, expiring guest codes, and limits on chat.
 
-- Protected actions (upload, add URL, delete, clear) need the header "X-Access-Key: <key>".
-- Chat is open to everyone, but visitors WITHOUT the key are limited per visitor address and
-  for the whole app, so strangers cannot use up the shared Groq quota.
-- Visitors WITH the key are never limited.
-- If no key is configured (ACCESS_KEY empty) everything is open. That is meant for local
+Everybody sends the header "X-Access-Key: <something>". What that is decides the level:
+- the OWNER key (ACCESS_KEY): may do everything (upload, add a web page, delete, clear) and is never limited;
+- a GUEST code ("name.expiry.signature", made with scripts/make_guest_code.py and signed with the
+  owner key): may chat (own limits per guest), upload and add web pages (a few per day), but not
+  delete or clear. It stops
+  working at its expiry date, or at once if the name is listed in BLOCKED_GUESTS;
+- nothing / a wrong key: may only chat, limited per visitor address and for the whole app, so
+  strangers cannot use up the shared Groq quota.
+- If no key is configured (ACCESS_KEY empty) everybody is the owner. That is meant for local
   development only; a warning is logged at startup.
 
+Guest codes need no database: the server recomputes the signature from the name, the date and the
+owner key. Changing the owner key invalidates every guest code.
 The counters live in memory: a restart or a redeploy resets them.
 """
+import hashlib
 import hmac
+import re
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
 
@@ -70,7 +79,12 @@ class ChatLimiter:
 
     GLOBAL = "*"
 
-    def __init__(self, ip_per_minute, ip_per_day, global_per_minute, global_per_day, clock=time.time):
+    DAY_MESSAGE = ("You have used today's {limit} free questions for this demo. "
+                   "Ask the owner for an access key to ask more.")
+
+    def __init__(self, ip_per_minute, ip_per_day, global_per_minute, global_per_day, clock=time.time,
+                 day_message=DAY_MESSAGE):
+        self.day_message = day_message
         self.ip_per_minute = ip_per_minute
         self.ip_per_day = ip_per_day
         self.global_per_minute = global_per_minute
@@ -85,8 +99,7 @@ class ChatLimiter:
             if self.ip_per_minute and self._ips.count(ip, MINUTE) >= self.ip_per_minute:
                 return "You are asking too quickly. Please wait a few seconds and try again."
             if self.ip_per_day and self._ips.count(ip, DAY) >= self.ip_per_day:
-                return (f"You have used today's {self.ip_per_day} free questions for this demo. "
-                        "Ask the owner for an access key to ask more.")
+                return self.day_message.format(limit=self.ip_per_day)
             if self.global_per_minute and self._all.count(self.GLOBAL, MINUTE) >= self.global_per_minute:
                 return "The demo is busy right now. Please try again in a minute."
             if self.global_per_day and self._all.count(self.GLOBAL, DAY) >= self.global_per_day:
@@ -106,9 +119,21 @@ def _new_chat_limiter():
     )
 
 
+GUEST_DAY_MESSAGE = "Your guest code allows {limit} questions per day. Please try again tomorrow."
+
 chat_limiter = _new_chat_limiter()
+# Chat limits for each guest (counted by the name in the guest code, not by address).
+guest_chat_limiter = ChatLimiter(
+    config.GUEST_CHAT_PER_MINUTE,
+    config.GUEST_CHAT_PER_DAY,
+    0,
+    0,
+    day_message=GUEST_DAY_MESSAGE,
+)
 # Counts wrong-key attempts per visitor address, so the key cannot be guessed by trying many.
 auth_failures = SlidingWindows(TEN_MINUTES)
+# Counts the uploads and added web pages of each guest.
+guest_uploads = SlidingWindows(DAY)
 
 if not config.ACCESS_KEY:
     logger.warning("ACCESS_KEY is not set: upload, delete and every other action are open to everyone.")
@@ -132,38 +157,137 @@ def key_required():
     return bool(config.ACCESS_KEY)
 
 
-def key_is_valid(request: Request):
-    """True if no key is configured (open mode) or the request carries the right key."""
+# ---------- who is asking: owner, guest or nobody ----------
+
+OWNER = "owner"
+GUEST = "guest"
+NOBODY = "none"
+
+GUEST_NAME_PATTERN = re.compile(r"^[a-z0-9_-]{1,32}$")
+SIGNATURE_LENGTH = 32  # hex characters kept from the HMAC (128 bits)
+
+
+@dataclass(frozen=True)
+class Access:
+    """What the key in a request allows. `reason` explains a refusal: "invalid", "expired" or "blocked"."""
+    level: str
+    name: str = ""
+    expires_at: int = 0
+    reason: str = ""
+
+
+def _sign(key, name, expires_at):
+    # The "guest." prefix keeps this signature from ever being valid for any other purpose.
+    message = f"guest.{name}.{expires_at}".encode()
+    return hmac.new(key.encode("utf-8"), message, hashlib.sha256).hexdigest()[:SIGNATURE_LENGTH]
+
+
+def make_guest_code(name, expires_at, key):
+    """A guest code: "<name>.<expiry as unix seconds>.<signature>". Only someone who knows the
+    key can make a valid one, and the name or the date cannot be changed without breaking it."""
+    name = name.strip().lower()
+    if not GUEST_NAME_PATTERN.match(name):
+        raise ValueError("A guest name may only use letters, digits, '-' and '_' (at most 32 characters).")
+    if not key:
+        raise ValueError("No access key is set, so guest codes cannot be made.")
+    expires_at = int(expires_at)
+    return f"{name}.{expires_at}.{_sign(key, name, expires_at)}"
+
+
+def read_guest_code(code, key, now=None):
+    """Checks a guest code against the key: signature first, then blocked names, then the date."""
+    parts = code.split(".")
+    if len(parts) != 3:
+        return Access(NOBODY, reason="invalid")
+    name, expiry_text, signature = parts
+    if not GUEST_NAME_PATTERN.match(name) or not expiry_text.isdigit() or len(expiry_text) > 12:
+        return Access(NOBODY, reason="invalid")
+    expires_at = int(expiry_text)
+    if not hmac.compare_digest(signature.encode("utf-8"), _sign(key, name, expires_at).encode("utf-8")):
+        return Access(NOBODY, reason="invalid")
+    # From here on the code is genuine, so the reasons below are safe to tell the visitor.
+    if name in config.BLOCKED_GUESTS:
+        return Access(NOBODY, name=name, expires_at=expires_at, reason="blocked")
+    if expires_at <= (time.time() if now is None else now):
+        return Access(NOBODY, name=name, expires_at=expires_at, reason="expired")
+    return Access(GUEST, name=name, expires_at=expires_at)
+
+
+def identify(request: Request, now=None):
+    """Who is asking. With no key configured (local development) everybody is the owner."""
     expected = config.ACCESS_KEY
     if not expected:
-        return True
+        return Access(OWNER)
     given = request.headers.get(ACCESS_KEY_HEADER, "")
+    if not given:
+        return Access(NOBODY)
     # compare_digest takes the same time however many characters match, so timing does not leak the key
-    return hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+    if hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8")):
+        return Access(OWNER)
+    return read_guest_code(given, expected, now)
 
 
-def check_key(request: Request):
-    """Like key_is_valid, but counts wrong attempts and blocks an address that tries too many."""
+def check_access(request: Request):
+    """Like identify, but counts wrong attempts and blocks an address that tries too many."""
     ip = client_ip(request)
     limit = config.AUTH_FAILURES_PER_10_MIN
     if limit and auth_failures.count(ip, TEN_MINUTES) >= limit:
         raise HTTPException(status_code=429, detail="Too many wrong keys. Please wait a few minutes.")
-    valid = key_is_valid(request)
-    if not valid and request.headers.get(ACCESS_KEY_HEADER):
+    access = identify(request)
+    if access.level == NOBODY and access.reason == "invalid":
         auth_failures.add(ip)
-    return valid
+    return access
+
+
+REFUSALS = {
+    "expired": "This access code has expired. Ask the owner for a new one.",
+    "blocked": "This access code has been switched off by the owner.",
+}
+
+
+def _refuse(access, default):
+    raise HTTPException(status_code=403, detail=REFUSALS.get(access.reason, default))
 
 
 def require_access_key(request: Request):
-    """Dependency for the protected actions."""
-    if not check_key(request):
-        raise HTTPException(status_code=403, detail="This action needs a valid access key.")
+    """Dependency for actions the owner and guests may do (upload, add a web page)."""
+    access = check_access(request)
+    if access.level == NOBODY:
+        _refuse(access, "This action needs a valid access key.")
+
+
+def require_owner(request: Request):
+    """Dependency for actions only the owner may do (delete, clear)."""
+    access = check_access(request)
+    if access.level == NOBODY:
+        _refuse(access, "This action needs a valid access key.")
+    if access.level != OWNER:
+        raise HTTPException(status_code=403, detail="Only the owner can do this.")
+
+
+def limit_guest_uploads(request: Request):
+    """Dependency for upload and add-a-web-page: a guest may do this a few times a day."""
+    access = identify(request)
+    limit = config.GUEST_UPLOADS_PER_DAY
+    if access.level != GUEST or not limit:
+        return
+    if guest_uploads.count(access.name, DAY) >= limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Your guest code allows {limit} uploads or added pages per day. Please try again tomorrow.",
+        )
+    guest_uploads.add(access.name)
 
 
 def limit_chat(request: Request):
-    """Dependency for the chat endpoints."""
-    if key_is_valid(request):
-        return  # key holders (and open local development) are not limited
-    message = chat_limiter.check(client_ip(request))
+    """Dependency for the chat endpoints: the owner (and open local development) is not limited,
+    a guest has its own limits, everybody else the visitor limits."""
+    access = identify(request)
+    if access.level == OWNER:
+        return
+    if access.level == GUEST:
+        message = guest_chat_limiter.check(access.name)
+    else:
+        message = chat_limiter.check(client_ip(request))
     if message:
         raise HTTPException(status_code=429, detail=message)
