@@ -1,6 +1,9 @@
-langchain
+# Everything the API (backend) needs to run, locally and in the Docker image.
+# The old Streamlit screen has its own list: requirements-frontend.txt.
+langchain-core
 langchain-huggingface
 langchain-text-splitters
+langchain-groq
 
 qdrant-client
 fastembed
@@ -13,9 +16,7 @@ requests
 
 python-dotenv
 
-langchain-groq
 fastapi
 uvicorn
-streamlit
 pypdf
 python-multipart
