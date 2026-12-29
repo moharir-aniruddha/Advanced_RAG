@@ -41,6 +41,12 @@ def _int_env(name, default):
         return default
 
 
+# "development" (your laptop) or "production" (a server). Only the exact word "development" turns the
+# safety checks off: if this is missing or misspelled, the app behaves as production. In production the
+# server refuses to start without a proper ACCESS_KEY (see api/security.py, check_startup).
+APP_ENV = os.getenv("APP_ENV", "production").strip().lower()
+MIN_ACCESS_KEY_LENGTH = 12
+
 # --- Access control (see api/security.py) ---
 # The secret that unlocks the protected actions (upload, add URL, delete, clear) and removes the
 # chat limits. Leave it empty ONLY for local development: with no key set, everything is open.

@@ -136,8 +136,26 @@ auth_failures = SlidingWindows(TEN_MINUTES)
 # Counts the uploads and added web pages of each guest code.
 guest_uploads = SlidingWindows(DAY)
 
-if not config.ACCESS_KEY:
-    logger.warning("ACCESS_KEY is not set: upload, delete and every other action are open to everyone.")
+def check_startup():
+    """Run when the server starts. In development an empty ACCESS_KEY is allowed (everything open) and
+    only logged. In production the server refuses to start without a proper key, so a mistake in the
+    hosting settings cannot leave the app open to everyone."""
+    key = config.ACCESS_KEY
+    if config.APP_ENV == "development":
+        if not key:
+            logger.warning("ACCESS_KEY is not set: upload, delete and every other action are open to everyone.")
+        return
+    if not key:
+        raise RuntimeError(
+            "ACCESS_KEY is not set. The server will not start in production without it, because "
+            "everyone could upload and delete documents. Set ACCESS_KEY in the server's settings, "
+            "or set APP_ENV=development on your own computer."
+        )
+    if len(key) < config.MIN_ACCESS_KEY_LENGTH:
+        raise RuntimeError(
+            f"ACCESS_KEY is too short (at least {config.MIN_ACCESS_KEY_LENGTH} characters are needed in "
+            "production). Use a long random phrase."
+        )
 
 
 def client_ip(request: Request):

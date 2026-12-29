@@ -25,7 +25,13 @@ from app.ingestion.pdf_loader import PDFDocumentLoader
 from app.vectordb.vector_store import VectorStoreManager
 from app.observability.logger import logger
 from api.security import (
-    check_access, key_required, limit_chat, limit_guest_uploads, require_access_key, require_owner,
+    check_access,
+    check_startup,
+    key_required,
+    limit_chat,
+    limit_guest_uploads,
+    require_access_key,
+    require_owner,
 )
 
 UPLOAD_READ_CHUNK_BYTES = 64 * 1024
@@ -41,6 +47,7 @@ ACTIVE_STATUSES = ("queued", "running")
 
 @asynccontextmanager
 async def lifespan(_app):
+    check_startup()  # in production this stops the server if ACCESS_KEY is missing or too short
     yield
     _executor.shutdown(wait=False, cancel_futures=True)
 

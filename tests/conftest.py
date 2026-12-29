@@ -9,6 +9,7 @@ def open_api_by_default(monkeypatch):
     from app import config
 
     monkeypatch.setattr(config, "ACCESS_KEY", "")
+    monkeypatch.setattr(config, "APP_ENV", "development")
     monkeypatch.setattr(config, "BLOCKED_GUESTS", set())
     monkeypatch.setattr(config, "GUEST_UPLOADS_PER_DAY", 5)
     monkeypatch.setattr(config, "GUEST_CHAT_PER_MINUTE", 4)

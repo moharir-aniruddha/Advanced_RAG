@@ -1,5 +1,7 @@
 """Access key and chat limits. Fakes only: no models, no network."""
 import importlib
+import os
+import subprocess
 import sys
 import time
 import types
@@ -477,3 +479,67 @@ def test_the_owner_key_still_does_everything(api, client, locked, monkeypatch):
     owner = header(KEY)
     assert client.delete("/documents?source=x", headers=owner).status_code == 200
     assert client.post("/clear", headers=owner).status_code == 200
+
+
+# ---------- startup check (APP_ENV) ----------
+
+def test_development_starts_without_a_key(monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "development")
+    monkeypatch.setattr(config, "ACCESS_KEY", "")
+    security.check_startup()  # no error: only a warning is logged
+
+
+def test_production_refuses_to_start_without_a_key(monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "ACCESS_KEY", "")
+    with pytest.raises(RuntimeError, match="ACCESS_KEY is not set"):
+        security.check_startup()
+
+
+def test_production_refuses_a_short_key(monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "ACCESS_KEY", "short-key")
+    with pytest.raises(RuntimeError, match="too short"):
+        security.check_startup()
+
+
+def test_production_accepts_a_long_key(monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "ACCESS_KEY", KEY)
+    security.check_startup()
+
+
+@pytest.mark.parametrize("value", ["prod", "staging", "Production", ""])
+def test_anything_but_development_counts_as_production(monkeypatch, value):
+    # config lowercases and strips the value when it reads it; "" is what a missing/empty setting gives
+    monkeypatch.setattr(config, "APP_ENV", value.strip().lower() or "production")
+    monkeypatch.setattr(config, "ACCESS_KEY", "")
+    with pytest.raises(RuntimeError):
+        security.check_startup()
+
+
+def test_the_default_when_app_env_is_not_set_is_production():
+    # A fresh interpreter, with .env loading switched off and no APP_ENV in the environment.
+    code = (
+        "import sys, types; fake = types.ModuleType('dotenv'); fake.load_dotenv = lambda *a, **k: False; "
+        "sys.modules['dotenv'] = fake; from app import config; print(config.APP_ENV)"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "APP_ENV"}
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                            cwd=config.PROJECT_ROOT, check=True)
+    assert result.stdout.strip() == "production"
+
+
+def test_the_server_start_runs_the_check(api, monkeypatch):
+    stub = MagicMock()
+    monkeypatch.setattr(api, "check_startup", stub)
+    with TestClient(api.app):
+        pass
+    stub.assert_called_once()
+
+
+def test_the_server_does_not_start_in_production_without_a_key(api, monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "ACCESS_KEY", "")
+    with pytest.raises(RuntimeError, match="ACCESS_KEY"), TestClient(api.app):
+        pass
