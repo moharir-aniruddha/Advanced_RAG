@@ -10,3 +10,7 @@ vectorstore/
 *.zip
 assets/
 scripts/
+frontend/
+eval/
+tests/
+.cache/
