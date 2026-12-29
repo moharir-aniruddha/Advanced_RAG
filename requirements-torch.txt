@@ -1,0 +1,7 @@
+# Only for the optional rollback to the original torch models (EMBEDDING_BACKEND=torch and/or
+# RERANKER_BACKEND=torch). The server does not need these, and installing them makes the app load
+# torch, which uses a lot of memory. Install on top of requirements.txt:
+#     pip install -r requirements-torch.txt
+-r requirements.txt
+langchain-huggingface==1.2.2
+sentence-transformers==5.5.0

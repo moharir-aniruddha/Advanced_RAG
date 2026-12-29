@@ -28,7 +28,13 @@ def get_cross_encoder(backend=None):
 
     if backend == "torch":
         # Imported only here: importing sentence-transformers loads torch, which costs a lot of memory.
-        from sentence_transformers import CrossEncoder
+        try:
+            from sentence_transformers import CrossEncoder
+        except ImportError as error:
+            raise RuntimeError(
+                "RERANKER_BACKEND=torch needs sentence-transformers. Install it with "
+                "'pip install -r requirements-torch.txt', or use RERANKER_BACKEND=onnx."
+            ) from error
 
         return CrossEncoder(RERANKER_MODEL)
     if backend == "onnx":

@@ -112,6 +112,12 @@ def test_torch_backend_is_still_available_for_rollback(monkeypatch):
     assert seen["model_kwargs"] == {"device": "cpu"}
 
 
+def test_torch_backend_without_the_optional_packages_says_what_to_install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "langchain_huggingface", None)  # makes the import fail
+    with pytest.raises(RuntimeError, match="requirements-torch.txt"):
+        get_embedding_model("torch")
+
+
 def test_backend_comes_from_config_when_not_given(monkeypatch, fake_fastembed):
     monkeypatch.setattr(embedding_model, "EMBEDDING_BACKEND", "onnx")
 

@@ -38,7 +38,13 @@ def get_embedding_model(backend=None):
     if backend == "torch":
         # Imported only here: importing langchain_huggingface loads torch, which costs a lot of memory
         # and is not needed by the default onnx backend.
-        from langchain_huggingface import HuggingFaceEmbeddings
+        try:
+            from langchain_huggingface import HuggingFaceEmbeddings
+        except ImportError as error:
+            raise RuntimeError(
+                "EMBEDDING_BACKEND=torch needs langchain-huggingface and sentence-transformers. Install them "
+                "with 'pip install -r requirements-torch.txt', or use EMBEDDING_BACKEND=onnx."
+            ) from error
 
         return HuggingFaceEmbeddings(
             model_name=EMBEDDING_MODEL,

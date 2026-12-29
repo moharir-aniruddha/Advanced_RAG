@@ -1,16 +1,16 @@
 # Everything the API (backend) needs to run, locally and in the Docker image.
 # The old Streamlit screen has its own list: requirements-frontend.txt.
+# torch is NOT needed: the embedding model and the re-ranker run on ONNX (fastembed). The optional
+# torch rollback has its own list: requirements-torch.txt.
 # Versions are pinned to the ones the tests were run with, so a server build installs
 # exactly the same code you tested. Update them on purpose, then run the tests.
 langchain-core==1.4.0
-langchain-huggingface==1.2.2
 langchain-text-splitters==1.1.2
 langchain-groq==1.1.2
 
 qdrant-client==1.20.1
 fastembed==0.10.0
 
-sentence-transformers==5.5.0
 huggingface-hub==1.14.0
 
 beautifulsoup4==4.14.3

@@ -52,6 +52,12 @@ def test_torch_backend_builds_a_sentence_transformers_cross_encoder(monkeypatch)
     fake.assert_called_once_with(reranker_module.RERANKER_MODEL)
 
 
+def test_torch_backend_without_the_optional_packages_says_what_to_install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)  # makes the import fail
+    with pytest.raises(RuntimeError, match="requirements-torch.txt"):
+        get_cross_encoder("torch")
+
+
 def test_unknown_backend_is_refused():
     with pytest.raises(ValueError, match="RERANKER_BACKEND"):
         get_cross_encoder("magic")
