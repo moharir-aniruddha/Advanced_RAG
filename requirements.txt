@@ -1,22 +1,24 @@
 # Everything the API (backend) needs to run, locally and in the Docker image.
 # The old Streamlit screen has its own list: requirements-frontend.txt.
-langchain-core
-langchain-huggingface
-langchain-text-splitters
-langchain-groq
+# Versions are pinned to the ones the tests were run with, so a server build installs
+# exactly the same code you tested. Update them on purpose, then run the tests.
+langchain-core==1.4.0
+langchain-huggingface==1.2.2
+langchain-text-splitters==1.1.2
+langchain-groq==1.1.2
 
-qdrant-client
-fastembed
+qdrant-client==1.20.1
+fastembed==0.10.0
 
-sentence-transformers
-huggingface-hub
+sentence-transformers==5.5.0
+huggingface-hub==1.14.0
 
-beautifulsoup4
-requests
+beautifulsoup4==4.14.3
+requests==2.34.0
 
-python-dotenv
+python-dotenv==1.2.2
 
-fastapi
-uvicorn
-pypdf
-python-multipart
+fastapi==0.136.1
+uvicorn==0.46.0
+pypdf==6.11.0
+python-multipart==0.0.28
