@@ -15,6 +15,12 @@ EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "onnx").strip().lower()
 RERANKER_MODEL = (
     "cross-encoder/ms-marco-MiniLM-L-6-v2"
 )
+# "onnx":  the same model through fastembed's ONNX runtime (default). It needs no torch, so the server
+#          uses far less memory; scores are the same as the torch path.
+# "torch": sentence-transformers CrossEncoder, the original path. Set RERANKER_BACKEND=torch to roll back.
+RERANKER_BACKEND = os.getenv("RERANKER_BACKEND", "onnx").strip().lower()
+# The ONNX export of the same model (what fastembed downloads).
+RERANKER_ONNX_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

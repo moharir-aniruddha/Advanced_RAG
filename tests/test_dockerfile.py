@@ -20,6 +20,7 @@ def test_dockerfile_downloads_the_models_the_code_uses():
     assert arg_default("EMBEDDING_MODEL") == config.EMBEDDING_MODEL
     assert arg_default("SPARSE_MODEL") == SPARSE_MODEL_NAME
     assert arg_default("RERANKER_MODEL") == config.RERANKER_MODEL
+    assert arg_default("RERANKER_ONNX_MODEL") == config.RERANKER_ONNX_MODEL
 
 
 def test_the_app_does_not_run_as_root_in_the_image():

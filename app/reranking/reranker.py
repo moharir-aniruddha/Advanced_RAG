@@ -1,22 +1,47 @@
-from sentence_transformers import CrossEncoder
-
 from app.config import (
+    FINAL_TOP_K,
+    RERANKER_BACKEND,
     RERANKER_MODEL,
-    FINAL_TOP_K
+    RERANKER_ONNX_MODEL,
 )
+from app.observability.logger import logger
 
-from app.observability.logger import (
-    logger
-)
+BACKENDS = ("torch", "onnx")
+
+
+class OnnxCrossEncoder:
+    """The same cross-encoder as sentence_transformers.CrossEncoder, run by fastembed's ONNX runtime.
+    It has the same predict() as CrossEncoder: a list of (query, text) pairs in, one raw score per
+    pair out (no sigmoid), so the rest of the app, and the relevance gate, are unchanged."""
+
+    def __init__(self, model_name, threads=None):
+        from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+        self._model = TextCrossEncoder(model_name=model_name, threads=threads)
+
+    def predict(self, pairs):
+        return [float(score) for score in self._model.rerank_pairs(list(pairs))]
+
+
+def get_cross_encoder(backend=None):
+    backend = (backend or RERANKER_BACKEND).lower()
+
+    if backend == "torch":
+        # Imported only here: importing sentence-transformers loads torch, which costs a lot of memory.
+        from sentence_transformers import CrossEncoder
+
+        return CrossEncoder(RERANKER_MODEL)
+    if backend == "onnx":
+        return OnnxCrossEncoder(RERANKER_ONNX_MODEL)
+
+    raise ValueError(f"Unknown RERANKER_BACKEND '{backend}'. Use one of: {', '.join(BACKENDS)}.")
 
 
 class Reranker:
 
-    def __init__(self):
+    def __init__(self, backend=None):
 
-        self.model = CrossEncoder(
-            RERANKER_MODEL
-        )
+        self.model = get_cross_encoder(backend)
 
     def rerank(self, queries, documents):
         """
