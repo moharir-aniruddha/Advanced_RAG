@@ -19,6 +19,7 @@ from app.config import (
     MAX_UPLOAD_BYTES,
     MAX_UPLOAD_JOBS_KEPT,
     MAX_URLS_PER_REQUEST,
+    PORT,
     UPLOAD_JOB_TTL_SECONDS,
 )
 from app.ingestion.pdf_loader import PDFDocumentLoader
@@ -360,4 +361,5 @@ def stats():
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    # 0.0.0.0 = reachable from outside the machine/container (needed on a server); the host sets PORT.
+    uvicorn.run(app, host="0.0.0.0", port=PORT)

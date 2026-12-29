@@ -41,6 +41,9 @@ def _int_env(name, default):
         return default
 
 
+# The port the API listens on. Hosting services choose it and pass it in PORT; on your computer it is 8000.
+PORT = _int_env("PORT", 8000)
+
 # "development" (your laptop) or "production" (a server). Only the exact word "development" turns the
 # safety checks off: if this is missing or misspelled, the app behaves as production. In production the
 # server refuses to start without a proper ACCESS_KEY (see api/security.py, check_startup).
