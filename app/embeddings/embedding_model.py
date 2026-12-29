@@ -1,5 +1,4 @@
 import numpy as np
-from langchain_huggingface import HuggingFaceEmbeddings
 
 from app.config import EMBEDDING_BACKEND, EMBEDDING_MODEL
 
@@ -37,6 +36,10 @@ def get_embedding_model(backend=None):
     backend = (backend or EMBEDDING_BACKEND).lower()
 
     if backend == "torch":
+        # Imported only here: importing langchain_huggingface loads torch, which costs a lot of memory
+        # and is not needed by the default onnx backend.
+        from langchain_huggingface import HuggingFaceEmbeddings
+
         return HuggingFaceEmbeddings(
             model_name=EMBEDDING_MODEL,
             model_kwargs={"device": "cpu"},

@@ -1,3 +1,6 @@
+import subprocess
+import sys
+import types
 from typing import ClassVar
 
 import fastembed
@@ -98,7 +101,10 @@ def test_torch_backend_is_still_available_for_rollback(monkeypatch):
         seen.update(kwargs)
         return "torch-model"
 
-    monkeypatch.setattr(embedding_model, "HuggingFaceEmbeddings", recorder)
+    # the torch path imports langchain_huggingface only when it is used, so the fake goes in sys.modules
+    fake_module = types.ModuleType("langchain_huggingface")
+    fake_module.HuggingFaceEmbeddings = recorder
+    monkeypatch.setitem(sys.modules, "langchain_huggingface", fake_module)
 
     assert get_embedding_model("torch") == "torch-model"
     assert seen["model_name"] == "BAAI/bge-small-en"
@@ -115,3 +121,16 @@ def test_backend_comes_from_config_when_not_given(monkeypatch, fake_fastembed):
 def test_unknown_backend_is_rejected():
     with pytest.raises(ValueError, match="Unknown EMBEDDING_BACKEND 'tensorrt'"):
         get_embedding_model("tensorrt")
+
+
+def test_default_backends_do_not_load_torch():
+    """Importing the embedding model and the re-ranker, and building the default (onnx) re-ranker
+    class, must not pull in torch: it costs hundreds of MB that a small server does not have."""
+    code = (
+        "import sys; import app.embeddings.embedding_model, app.reranking.reranker; "
+        "print('torch' in sys.modules, 'sentence_transformers' in sys.modules, "
+        "'langchain_huggingface' in sys.modules)"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                            cwd=config.PROJECT_ROOT, check=True)
+    assert result.stdout.strip().splitlines()[-1] == "False False False"
