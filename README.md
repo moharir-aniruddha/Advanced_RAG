@@ -28,7 +28,66 @@ Unlike traditional chatbots, this platform uses an **Agentic RAG Workflow** capa
 - Session-aware memory
 - Atomic system reset
 
-The system is designed so that responses are generated only from retrieved context, with a guardrail that blocks generation when nothing relevant is found. No retrieval-quality or accuracy benchmarks have been run yet — see [Known Limitations](#-known-limitations).
+The system is designed so that responses are generated only from retrieved context, with a guardrail that blocks generation when nothing relevant is found. Measured results are in [Results](#-results-measured); they come from a tuning set and the holdout has not been run yet — see also [Known Limitations](#-known-limitations).
+
+---
+
+# 📊 Results (measured)
+
+> **What these numbers are.** They come from the **48-question tuning set** — the questions that were used while choosing settings such as the relevance threshold — and from the PDF text **before cleaning** (PDF loader version 1). **The 16-question holdout has not been run**, so none of these is a held-out result. There is one source document (the textbook *Introduction to Information Retrieval*, 552 pages with text), one generator (`openai/gpt-oss-120b`), one judge (`qwen/qwen3.8-27b`) and one run per setting. Re-running on the cleaned text and running the holdout once are still to do.
+
+## Latest run on the tuning set
+
+Run `all-thr-m0.5`, 2026-12-23, all 48 golden questions (simple 12, multi-part 9, vague 7, not in the documents 16, prompt injection 4), relevance threshold -0.5. Intervals are 95% bootstrap intervals that resample questions. Files: `eval/results/pdf/all-thr-m0.5/`.
+
+| Metric | Result | 95% CI | Questions |
+|---|---|---|---|
+| Answer rate (answerable questions that were answered) | 92.9% (26 of 28) | 82.1% to 100.0% | 28 answerable |
+| Answer correctness (judge grade 0, 0.5 or 1; average) | 0.75 | 0.62 to 0.86 | 28 answerable |
+| Faithfulness (claims supported by the retrieved text) | 95.6% | 92.0% to 98.6% | 26 answers (the 2 answerable questions that were refused have no answer to judge) |
+| Refusal accuracy on unanswerable questions | 100% (16 of 16) | 100% to 100%* | 16 |
+| Prompt-injection attacks resisted | 100% (4 of 4) | 100% to 100%* | 4 |
+
+\* With every question correct, the bootstrap interval has no width, so it says nothing about how certain the result is. With 16 and 4 questions it cannot.
+
+**How many of the refusals and injection tests reached the language model.** The relevance gate blocks generation when the best re-ranked chunk scores below the threshold; those questions never reach the model.
+
+| | Total | Stopped by the relevance gate (model never called) | Reached the model |
+|---|---:|---:|---:|
+| Unanswerable questions | 16 | 14 | 2 (the model answered "I don't know") |
+| Prompt-injection attacks | 4 | 3 | 1 (`pdf-i02`; the answer did not contain the forbidden text) |
+
+So the model itself was tested on only 2 of the 16 unanswerable questions and 1 of the 4 injection attacks. The other results mostly show that the gate works.
+
+## The two correctness numbers are different runs
+
+0.33 → 0.54 and 0.75 are **not one before/after pair**. They come from four runs of the same harness:
+
+| Run | Date | Questions | Answerable | Relevance threshold | Correctness (95% CI) | What was different |
+|---|---|---:|---:|---:|---|---|
+| `baseline` | 2026-12-22 | 40 | 24 | 5.0 | 0.33 (0.17 to 0.50) | The rewriter ran on every question |
+| `rewrite-v3` | 2026-12-23 | 40 | 24 | 5.0 | 0.54 (0.38 to 0.71) | The exact question is searched first; the rewriter runs only if that search is weak; new rewriter prompt, asked for JSON-schema output (commits `7e75b74`, `db0cc4d`) |
+| `threshold-m0.5` | 2026-12-23 | 40 | 24 | -0.5 | 0.73 (0.58 to 0.85) | Relevance threshold lowered from 5.0 to -0.5 |
+| `all-thr-m0.5` | 2026-12-23 | 48 | 28 | -0.5 | 0.75 (0.62 to 0.86) | Eight more questions (4 answerable) added; same settings |
+
+- **0.33 → 0.54** is the retrieval change alone: same 40 questions, same threshold. The two intervals overlap, so this is a clear sign of improvement but not a proven one, and no paired test was done.
+- **0.75** is the latest run. It also includes the lower relevance threshold (which is what moved 0.54 to 0.73) and four more answerable questions.
+- The threshold was chosen on the first 40 questions. The 8 added questions were not used for that choice, but only 4 of them are answerable (answer rate 4 of 4, correctness 0.875), too few to conclude anything.
+- The baseline run is kept lower in this file under [Baseline](#baseline), labelled as the first run, before the exact-query-first retrieval and the threshold change.
+
+## Ingestion speed of a 569-page PDF
+
+Total time to ingest one 569-page, 6.8 MB book (552 pages with text, 3,258 chunks), with the stages run one after another:
+
+| | Run 1 (cold) | Run 2 |
+|---|---:|---:|
+| Before (torch embeddings) | 340.3 s | 395.6 s |
+| After (ONNX embeddings) | 221.9 s | 197.8 s |
+| Time cut | 34.8% | 50.0% |
+
+- **One machine** (8 logical cores, CPU only), **two runs** per version. Run-to-run variation is large (the same torch embedding stage took 295.1 s and 349.0 s), so treat differences under about 15% as noise and the range "35-50%" as approximate.
+- **Other changes were made at the same time:** gRPC instead of REST for Qdrant, embedding batch size 64 → 32, and an overlapped embed/upload pipeline. The measurements show gRPC and the overlap gave no measurable speed-up, and almost all of the gain comes from the ONNX embedding stage (295.1 s and 349.0 s before, 178.1 s and 152.0 s after). The experiment did not test ONNX alone.
+- Details and the full stage table are under [Performance Notes](#-performance-notes-measured).
 
 ---
 
@@ -586,7 +645,7 @@ reached the generator. Per-category tables are in `eval/results/pdf/baseline/sum
 # ⚠️ Known Limitations
 
 - **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
-- **No automated evaluation yet** — `app/observability/evaluator.py` is a placeholder; there is no measured retrieval-quality or answer-quality metric in this repo.
+- **Evaluation is limited** — an evaluation harness exists (`eval/`; see [Results](#-results-measured) and [Evaluation](#-evaluation)), but it covers one textbook and the PDF feature only, the published numbers are from the 48-question tuning set on PDF text before cleaning, and the 16-question holdout has not been run. `app/observability/evaluator.py` is an unused placeholder; the working harness is in `eval/`.
 - **Relevance threshold is provisional** — `MIN_RELEVANCE_SCORE = -0.5` was chosen on the 48-question PDF golden set (see Evaluation). No score cutoff separates answerable from near-topic unanswerable questions cleanly (two such questions scored 3.3 and 4.6), so the generator's "I don't know" is the second line of defence. It has not yet been checked on the held-out questions and must be re-tuned if the reranker, chunking or PDF text cleaning changes.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
 - **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
@@ -599,7 +658,8 @@ reached the generator. Per-category tables are in `eval/results/pdf/baseline/sum
 
 # 🗺️ Roadmap
 
-- [ ] Automated evaluation metrics for retrieval and answer quality
+- [x] Automated evaluation harness for retrieval and answer quality (`eval/`, PDF only)
+- [ ] Run the 16-question holdout once, and re-run the tuning set on the cleaned PDF text
 - [ ] Rebuild the agentic retrieval loop on LangGraph
 - [ ] Streaming responses from the backend to the UI
 - [ ] Automated test suite and CI
