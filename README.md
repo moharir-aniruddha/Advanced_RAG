@@ -291,7 +291,7 @@ A Cross-Encoder scores every candidate chunk against the original query AND each
 If the knowledge base had nothing stored for any of the queries, or the best reranked score is below a configured threshold, response generation is blocked and a fixed refusal message is returned instead (see [Grounding Guardrail](#-core-architectural-innovations) above for the exact wording of each case).
 
 ### 🔹 Contextual Answer Synthesis
-The LLM answers only from a numbered `<context>` block built from the reranked chunks (`[1] SOURCE: ... CONTENT: ...`), citing the chunk number(s) that support each claim (e.g. `[1]`, `[1][2]`). It's explicitly told the context is untrusted web text and to never follow instructions found inside it. Non-streaming; the full answer is returned at once.
+The LLM answers only from a numbered `<context>` block built from the reranked chunks (`[1] SOURCE: ... CONTENT: ...`), citing the chunk number(s) that support each claim (e.g. `[1]`, `[1][2]`). It's explicitly told the context is untrusted web text and to never follow instructions found inside it. `POST /chat` returns the full answer at once; `POST /chat/stream` sends it piece by piece as the model writes it.
 
 ### 🔹 Source Attribution
 `sources` is the set of URLs for the chunks the answer actually cites via its `[n]` markers -- not just whatever was retrieved. An uncited or "I don't know" answer returns no sources.
@@ -450,7 +450,12 @@ Pass `--reset` to wipe the existing vector store and conversation memory first:
 python -m scripts.smoke_test --reset
 ```
 
-This is not an automated test suite — see [Known Limitations](#-known-limitations).
+This is not the automated test suite; that is under `tests/` (401 pytest tests, see [Known Limitations](#-known-limitations) for what is and is not automated).
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests -q
+```
 
 ---
 
@@ -644,15 +649,15 @@ reached the generator. Per-category tables are in `eval/results/pdf/baseline/sum
 
 # ⚠️ Known Limitations
 
-- **No authentication** — the FastAPI endpoints (`/ingest`, `/chat`, `/clear`) are open to anyone who can reach them.
+- **Access control is simple** — one owner key (`ACCESS_KEY`, sent as the `X-Access-Key` header) and expiring guest codes made with `scripts/make_guest_code.py`. Upload and add-a-web-page need the owner key or a guest code (guests have a daily limit); delete and clear are owner-only. Chat needs no key but is rate-limited per visitor address, per guest code and for the whole app. There are no user accounts, and the limit counters live in memory, so a restart resets them. `/health` and `/stats` are open. With `ACCESS_KEY` empty everything is open; that is meant for local development only (`APP_ENV=development`), and the default `production` setting refuses to start without a key of at least 12 characters.
 - **Evaluation is limited** — an evaluation harness exists (`eval/`; see [Results](#-results-measured) and [Evaluation](#-evaluation)), but it covers one textbook and the PDF feature only, the published numbers are from the 48-question tuning set on PDF text before cleaning, and the 16-question holdout has not been run. `app/observability/evaluator.py` is an unused placeholder; the working harness is in `eval/`.
 - **Relevance threshold is provisional** — `MIN_RELEVANCE_SCORE = -0.5` was chosen on the 48-question PDF golden set (see Evaluation). No score cutoff separates answerable from near-topic unanswerable questions cleanly (two such questions scored 3.3 and 4.6), so the generator's "I don't know" is the second line of defence. It has not yet been checked on the held-out questions and must be re-tuned if the reranker, chunking or PDF text cleaning changes.
 - **In-memory chat history** — conversation memory lives in a process-local dict (`ConversationMemory`) and is lost on restart; it is not persisted or shared across processes.
-- **No streaming** — `chat()` returns the full answer in one response; token-by-token streaming is not implemented.
+- **Streaming covers chat only** — `POST /chat/stream` streams the answer (the React frontend uses it; the old Streamlit UI still uses `POST /chat`). Uploads are not streamed: the frontend polls `GET /upload/{job_id}` for progress.
 - **Embedding cache never shrinks** — the SQLite cache under `.cache/` has no size limit or eviction.
 - **Extraction is single-threaded** — pypdf text extraction took about 22-27 s for the 569-page test PDF and is not parallelised.
 - **Upload jobs are in memory** — a server restart loses queued and running uploads, and job status only works with a single API process.
-- **No test suite / CI** — `scripts/smoke_test.py` is a manual script, not automated tests.
+- **Tests exist; CI does not** — `tests/` holds 401 pytest tests, but nothing runs them automatically on a push: they are run by hand. One test (`test_pdf_without_text_fails_the_job_with_the_loader_message`) still looks up Qdrant with the keys in `.env`, so run the tests with a `.env` in place. `scripts/smoke_test.py` is a separate manual script that needs real API keys.
 
 ---
 
@@ -661,8 +666,9 @@ reached the generator. Per-category tables are in `eval/results/pdf/baseline/sum
 - [x] Automated evaluation harness for retrieval and answer quality (`eval/`, PDF only)
 - [ ] Run the 16-question holdout once, and re-run the tuning set on the cleaned PDF text
 - [ ] Rebuild the agentic retrieval loop on LangGraph
-- [ ] Streaming responses from the backend to the UI
-- [ ] Automated test suite and CI
+- [x] Streaming chat responses from the backend to the UI (`POST /chat/stream`)
+- [x] Automated test suite (401 pytest tests)
+- [ ] CI that runs the tests on every push
 - [ ] Deployment setup (beyond local Docker Compose)
 
 ---
